@@ -7,7 +7,7 @@ import type { Item, Menu, Offer, Slot, SlotOption } from "@/engine/types";
  */
 
 // ───────────── 品項 ─────────────
-const items: Item[] = [
+export const items: Item[] = [
   // 漢堡與沙拉
   { id: "bigarch", name: "霸牛堡" },
   { id: "smoky_crispy", name: "煙燻勁脆雞腿堡" },
@@ -164,7 +164,7 @@ const mealAddonSlot: Slot = {
   ],
 };
 
-const abcSideSlot: Slot = {
+export const abcSideSlot: Slot = {
   id: "side",
   name: "配餐",
   options: [
@@ -183,7 +183,7 @@ const deSideSlot: Slot = {
 };
 
 // ───────────── 主餐（可做 ABC／DE 套餐）─────────────
-interface Main {
+export interface Main {
   id: string;
   name: string;
   price: number;
@@ -192,7 +192,7 @@ interface Main {
   cupMeal?: number;
 }
 
-const mains: Main[] = [
+export const mains: Main[] = [
   { id: "bigarch", name: "霸牛堡", price: 169, contents: [["bigarch"]], cupMeal: 330 },
   { id: "smoky_crispy", name: "煙燻勁脆雞腿堡", price: 99, contents: [["smoky_crispy"]], cupMeal: 260 },
   { id: "cajun_crispy", name: "肯瓊勁脆雞腿堡", price: 99, contents: [["cajun_crispy"]], cupMeal: 260 },
@@ -367,7 +367,7 @@ const onePlusOneOffers: Offer[] = onePlusOne.map(([id, name, price, contents]) =
 }));
 
 // ───────────── 分享盒 + 飲料買一送一 ─────────────
-const shareBoxes: Offer[] = [
+export const shareBoxes: Offer[] = [
   single("box_bigarch", "霸牛堡分享盒", 430, [["bigarch"], ["mcchicken"], ["nugget", 20], ["fries_l"]]),
   single("box_nugget20", "麥克雞塊分享盒（20塊）", 220, [["nugget", 20], ["fries_l"]]),
   single("box_nugget30", "麥克雞塊分享盒（30塊）", 313, [["nugget", 30], ["fries_l"]]),

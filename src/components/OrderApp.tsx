@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { catalogCoupons, withCoupons } from "@/data/coupons";
+import { deliveryMenu } from "@/data/menu-delivery";
 import { anyDrinkIds, instoreMenu as menu } from "@/data/menu-instore";
 import { loadSolver, solveOrder } from "@/engine/solve";
-import type { OrderRequest, Plan } from "@/engine/types";
+import type { Channel, Menu, OrderRequest, Plan } from "@/engine/types";
 import { type CouponState, CouponSection, customDef, emptyCoupons, formReady, todayTW } from "./CouponSection";
 import { ItemPicker } from "./ItemPicker";
 import { type ScenarioId, type ScenarioResults, PlanView } from "./PlanView";
@@ -16,17 +17,34 @@ interface Wants {
 }
 
 interface Settings {
+  channel: Channel;
   allowSplit: boolean;
   maxOrders: number;
   /** 是否持有 2026 甜心卡（張數不影響用法） */
   sweetheart: boolean;
 }
 
-const defaultSettings: Settings = { allowSplit: false, maxOrders: 2, sweetheart: false };
+const defaultSettings: Settings = { channel: "instore", allowSplit: false, maxOrders: 2, sweetheart: false };
 const emptyWants: Wants = { items: [], anyDrink: 0 };
 
 const STORAGE_KEY = "order-optimizer:v1";
 const itemName = new Map(menu.items.map((i) => [i.id, i.name]));
+const menus: Record<Channel, Menu> = { instore: menu, delivery: deliveryMenu };
+
+/** 這個通路買得到的品項（單點、套餐內容或可選項目裡有的） */
+function availableItems(m: Menu, channel: Channel): Set<string> {
+  const set = new Set<string>();
+  for (const o of m.offers) {
+    if (o.unavailable || o.price[channel] === undefined) continue;
+    for (const it of o.items) set.add(it.itemId);
+    for (const s of o.slots ?? []) for (const x of s.options) for (const it of x.items) set.add(it.itemId);
+  }
+  return set;
+}
+const availableByChannel: Record<Channel, Set<string>> = {
+  instore: availableItems(menu, "instore"),
+  delivery: availableItems(deliveryMenu, "delivery"),
+};
 
 /** 舊版存的是每個人各自的清單，合併成一張 */
 function migrateDiners(diners: { wants: { itemId: string; qty: number }[]; anyDrink: boolean }[]): Wants {
@@ -113,20 +131,24 @@ export default function OrderApp() {
       items: qty <= 0 ? w.items.filter((x) => x.itemId !== itemId) : w.items.map((x) => (x.itemId === itemId ? { ...x, qty } : x)),
     }));
 
-  const hasWants = wants.items.length > 0 || wants.anyDrink > 0;
+  const channel = settings.channel;
+  const activeMenu = menus[channel];
+  const available = availableByChannel[channel];
+  const missing = useMemo(() => wants.items.filter((w) => !available.has(w.itemId)), [wants, available]);
+  const hasWants = wants.items.length > missing.length || wants.anyDrink > 0;
 
   async function calculate() {
     setBusy(true);
     try {
       const base: OrderRequest = {
-        channel: "instore",
+        channel,
         period: "regular",
         people: [
           {
             id: "all",
             name: "全部",
             wants: [
-              ...wants.items.map((w) => ({ acceptable: [w.itemId], qty: w.qty })),
+              ...wants.items.filter((w) => available.has(w.itemId)).map((w) => ({ acceptable: [w.itemId], qty: w.qty })),
               ...(wants.anyDrink > 0 ? [{ acceptable: anyDrinkIds, qty: wants.anyDrink }] : []),
             ],
           },
@@ -135,24 +157,27 @@ export default function OrderApp() {
         maxOrders: settings.maxOrders,
       };
       const today = todayTW();
-      const fullMenu = withCoupons(menu, [
+      const fullMenu = withCoupons(activeMenu, [
         ...catalogCoupons(menu)
           .filter((d) => (coupons.catalog[d.id] ?? 0) > 0 && (!d.expires || d.expires >= today))
           .map((def) => ({ def, count: coupons.catalog[def.id] })),
         ...coupons.custom.filter((c) => c.enabled && formReady(c.form)).map((c) => ({ def: customDef(c), count: c.count })),
-      ]);
+      ], channel);
 
       // 先算「全部使用」並顯示，另外兩種接著補上
-      const all = await solveOrder(fullMenu, { ...base, ownedGroups: { sweetheart: settings.sweetheart ? 1 : 0 } });
+      const all = await solveOrder(fullMenu, {
+        ...base,
+        ownedGroups: { sweetheart: settings.sweetheart && channel === "instore" ? 1 : 0 },
+      });
       setResults({ all });
       requestAnimationFrame(() => document.getElementById("result")?.scrollIntoView({ behavior: "smooth" }));
       if (all.status !== "optimal") return;
 
       const scenarios: [ScenarioId, () => Promise<Plan>][] = [
         // 只用套餐：單點＋套餐，不用分享盒、1+1、甜心卡、App 優惠券
-        ["meals", () => solveOrder(menu, { ...base, allowedKinds: ["single", "meal"], excludeTags: ["one_plus_one"] })],
+        ["meals", () => solveOrder(activeMenu, { ...base, allowedKinds: ["single", "meal"], excludeTags: ["one_plus_one"] })],
         // 全部單點：不做升級替代
-        ["singles", () => solveOrder(menu, { ...base, allowedKinds: ["single"], exactItems: true })],
+        ["singles", () => solveOrder(activeMenu, { ...base, allowedKinds: ["single"], exactItems: true })],
       ];
       for (const [id, run] of scenarios) {
         await new Promise((r) => setTimeout(r, 0)); // 求解會占住主執行緒，先讓畫面更新
@@ -174,12 +199,34 @@ export default function OrderApp() {
       </header>
 
       <section className="mb-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
-        <div className="flex items-center gap-2 text-sm">
-          <span className="rounded-full bg-amber-400 px-3 py-1 font-medium text-zinc-900">店內／手機點餐</span>
-          <span className="rounded-full bg-zinc-100 px-3 py-1 text-zinc-400" title="外送價尚未建立">
-            歡樂送（即將推出）
-          </span>
+        <div className="flex items-center gap-2 text-sm" role="radiogroup" aria-label="點餐方式">
+          {(
+            [
+              ["instore", "店內／手機點餐"],
+              ["delivery", "歡樂送外送"],
+            ] as [Channel, string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              role="radio"
+              aria-checked={channel === id}
+              className={`rounded-full px-3 py-1 font-medium ${
+                channel === id ? "bg-amber-400 text-zinc-900" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+              }`}
+              onClick={() => {
+                setSettings((s) => ({ ...s, channel: id }));
+                setResults(null);
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </div>
+        {channel === "delivery" && (
+          <p className="mt-2 text-xs text-zinc-500">
+            外送價和店內不同；每張單另收外送服務費 39 元、無最低消費（以結帳頁為準）。外送沒有 1+1、甜心卡、分享盒飲料買一送一。
+          </p>
+        )}
         <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">
           <input
             type="checkbox"
@@ -208,24 +255,28 @@ export default function OrderApp() {
             </select>
           )}
         </label>
-        <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">
+        <label
+          className={`mt-3 flex items-center gap-2 text-sm ${channel === "delivery" ? "text-zinc-400" : "text-zinc-700"}`}
+        >
           <input
             type="checkbox"
             className="h-4 w-4 accent-amber-500"
+            disabled={channel === "delivery"}
             checked={settings.sweetheart}
             onChange={(e) => {
               setSettings((s) => ({ ...s, sweetheart: e.target.checked }));
               setResults(null);
             }}
           />
-          我有 2026 甜心卡（買 A 送 B）
+          我有 2026 甜心卡（買 A 送 B）{channel === "delivery" && "：歡樂送不適用"}
         </label>
-        {settings.sweetheart && (
+        {settings.sweetheart && channel === "instore" && (
           <p className="mt-1 pl-6 text-xs text-zinc-400">
             同一組 A＋B 每張單限用一次，不同組合可以同單；限單點，不能和 App 優惠券同單，不適用歡樂送。
           </p>
         )}
         <CouponSection
+          channel={channel}
           value={coupons}
           onChange={(next) => {
             setCoupons(next);
@@ -243,7 +294,14 @@ export default function OrderApp() {
           <ul className="mt-2 divide-y divide-zinc-100">
             {wants.items.map((w) => (
               <li key={w.itemId} className="flex items-center justify-between py-1.5 text-sm">
-                <span className="text-zinc-800">{itemName.get(w.itemId)}</span>
+                <span>
+                  <span className={available.has(w.itemId) ? "text-zinc-800" : "text-zinc-400 line-through"}>
+                    {itemName.get(w.itemId)}
+                  </span>
+                  {!available.has(w.itemId) && (
+                    <span className="ml-1 text-xs text-red-500">（{channel === "delivery" ? "外送" : "店內"}沒有供應，不計算）</span>
+                  )}
+                </span>
                 <QtyControl qty={w.qty} onChange={(q) => setQty(w.itemId, q)} />
               </li>
             ))}
@@ -297,6 +355,7 @@ export default function OrderApp() {
       {picking && (
         <ItemPicker
           title="要點什麼？"
+          available={available}
           onPick={addItem}
           selected={new Map(wants.items.map((w) => [w.itemId, w.qty]))}
           onClose={() => setPicking(false)}

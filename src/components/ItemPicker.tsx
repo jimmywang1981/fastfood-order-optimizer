@@ -10,7 +10,10 @@ export function ItemPicker({
   selected,
   onPick,
   onClose,
+  available,
 }: {
+  /** 目前通路買得到的品項；未指定 = 全部 */
+  available?: Set<string>;
   title: string;
   selected: Map<string, number>;
   onPick: (itemId: string) => void;
@@ -44,7 +47,7 @@ export function ItemPicker({
         </div>
         <div className="overflow-y-auto p-4 pt-2">
           {itemCategories.map((cat) => {
-            const ids = cat.ids.filter((id) => !q || (itemName.get(id) ?? "").includes(q));
+            const ids = cat.ids.filter((id) => (!available || available.has(id)) && (!q || (itemName.get(id) ?? "").includes(q)));
             if (!ids.length) return null;
             return (
               <div key={cat.name} className="mt-3">

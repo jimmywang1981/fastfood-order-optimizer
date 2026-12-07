@@ -73,7 +73,7 @@ function buildSections(order: PlannedOrder) {
   }
 
   return [
-    { title: "分享盒", rows: boxes },
+    { title: "分享盒／分享餐", rows: boxes },
     { title: "套餐", rows: meals },
     { title: "單點", rows: singles },
     { title: "甜心卡", rows: coupons },
@@ -116,6 +116,12 @@ function OrderDetail({ plan, itemName }: { plan: Plan; itemName: Map<string, str
               </ul>
             </div>
           ))}
+          {o.fee > 0 && (
+            <div className="mt-3 flex justify-between border-t border-zinc-100 pt-2 text-sm text-zinc-600">
+              <span>外送服務費</span>
+              <span className="tabular-nums">{o.fee}</span>
+            </div>
+          )}
           <div className="mt-3 flex justify-between border-t border-zinc-100 pt-2 text-sm font-semibold">
             <span>小計</span>
             <span className="tabular-nums">NT$ {o.total}</span>

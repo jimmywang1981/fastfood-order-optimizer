@@ -1,4 +1,4 @@
-import type { GroupRule, ItemQty, Menu, Offer, Slot } from "@/engine/types";
+import type { Channel, GroupRule, ItemQty, Menu, Offer, Slot } from "@/engine/types";
 
 /**
  * App 優惠券的通用定義。常見券清單與使用者自訂範本都用這個格式，
@@ -28,8 +28,12 @@ export interface CouponDef {
   expires?: string;
   /** 解讀規則時的假設，顯示給使用者 */
   note?: string;
+  /** 可用通路；未指定 = 只限手機點餐（店內） */
+  channels?: Channel[];
   rule: CouponRule;
 }
+
+export const couponChannels = (def: CouponDef): Channel[] => def.channels ?? ["instore"];
 
 const q = (itemId: string, qty = 1): ItemQty => ({ itemId, qty });
 
@@ -54,6 +58,7 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       title: "單筆滿 $300 送 6 塊麥克雞塊",
       expires: "2026-12-13",
       note: "限手機點餐／歡樂送；門檻含飲料，不含單買變色杯等周邊",
+      channels: ["instore", "delivery"],
       rule: { type: "gift", minSpend: 300, items: [q("nugget", 6)] },
     },
     {
@@ -113,7 +118,12 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
 export const CATALOG_UPDATED = "2026-12-07";
 
 /** 一張券展開成的 offers，以及限制它總共能用幾次的群組 */
-export function couponOffers(menu: Menu, def: CouponDef, count: number): { offers: Offer[]; group: GroupRule } {
+export function couponOffers(
+  menu: Menu,
+  def: CouponDef,
+  count: number,
+  channel: Channel = "instore",
+): { offers: Offer[]; group: GroupRule } {
   const groupId = `cp_${def.id}`;
   const base = {
     kind: "app_coupon" as const,
@@ -121,25 +131,29 @@ export function couponOffers(menu: Menu, def: CouponDef, count: number): { offer
     periods: ["regular" as const],
   };
   const byId = new Map(menu.offers.map((o) => [o.id, o]));
+  /** 外送菜單的 offer id 多了 d_ 前綴；自訂券用店內 id 選的也能對應 */
+  const find = (id: string) => byId.get(id) ?? byId.get(`d_${id}`);
+  const at = (n: number) => ({ [channel]: n });
   const r = def.rule;
   let offers: Offer[] = [];
 
   if (r.type === "gift") {
-    offers = [{ ...base, id: `${groupId}`, name: def.title, price: { instore: 0 }, items: r.items, minSpend: r.minSpend }];
+    offers = [{ ...base, id: `${groupId}`, name: def.title, price: at(0), items: r.items, minSpend: r.minSpend }];
   } else if (r.type === "discount") {
-    offers = [{ ...base, id: `${groupId}`, name: def.title, price: { instore: -r.amount }, items: [], minSpend: r.minSpend }];
+    offers = [{ ...base, id: `${groupId}`, name: def.title, price: at(-r.amount), items: [], minSpend: r.minSpend }];
   } else if (r.type === "combo") {
-    offers = [{ ...base, id: `${groupId}`, name: def.title, price: { instore: r.price }, items: r.items }];
+    offers = [{ ...base, id: `${groupId}`, name: def.title, price: at(r.price), items: r.items }];
   } else {
     for (const oid of r.offerIds) {
-      const o = byId.get(oid);
-      if (!o || o.unavailable || o.price.instore === undefined) continue;
+      const o = find(oid);
+      const p = o?.price[channel];
+      if (!o || o.unavailable || p === undefined) continue;
       if (r.type === "bogo") {
         offers.push({
           ...base,
           id: `${groupId}__${oid}`,
           name: `${def.title}：${o.name} 2 份`,
-          price: { instore: o.price.instore },
+          price: at(p),
           items: o.items.map((i) => ({ ...i, qty: i.qty * 2 })),
         });
       } else {
@@ -150,7 +164,7 @@ export function couponOffers(menu: Menu, def: CouponDef, count: number): { offer
           ...base,
           id: `${groupId}__${oid}`,
           name: `${def.title}：${o.name}`,
-          price: { instore: o.price.instore - (r.amountOff ?? 0) },
+          price: at(p - (r.amountOff ?? 0)),
           items: [...o.items, ...(gifts.length === 1 ? gifts[0] : [])],
           slots: [...(o.slots ?? []), ...(giftSlot ? [giftSlot] : [])],
         });
@@ -161,8 +175,14 @@ export function couponOffers(menu: Menu, def: CouponDef, count: number): { offer
 }
 
 /** 把選用的優惠券加進菜單 */
-export function withCoupons(menu: Menu, selected: { def: CouponDef; count: number }[]): Menu {
-  const extra = selected.filter((s) => s.count > 0).map((s) => couponOffers(menu, s.def, s.count));
+export function withCoupons(
+  menu: Menu,
+  selected: { def: CouponDef; count: number }[],
+  channel: Channel = "instore",
+): Menu {
+  const extra = selected
+    .filter((s) => s.count > 0 && couponChannels(s.def).includes(channel))
+    .map((s) => couponOffers(menu, s.def, s.count, channel));
   return {
     ...menu,
     offers: [...menu.offers, ...extra.flatMap((e) => e.offers)],

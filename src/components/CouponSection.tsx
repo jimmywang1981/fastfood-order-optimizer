@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   CATALOG_UPDATED,
+  couponChannels,
   type CouponDef,
   type CouponRule,
   catalogCoupons,
@@ -10,7 +11,7 @@ import {
   mealIds,
 } from "@/data/coupons";
 import { instoreMenu as menu } from "@/data/menu-instore";
-import type { ItemQty } from "@/engine/types";
+import type { Channel, ItemQty } from "@/engine/types";
 import { ItemPicker } from "./ItemPicker";
 
 /** 範本表單：依類型只用到其中幾個欄位 */
@@ -88,6 +89,7 @@ export const customDef = (c: CustomCoupon): CouponDef => ({
   id: c.id,
   title: describeRule(menu, formToRule(c.form)),
   rule: formToRule(c.form),
+  channels: ["instore", "delivery"],
 });
 
 /** 今天的日期（YYYY-MM-DD，台灣時間）；只在事件處理或 effect 中呼叫 */
@@ -118,7 +120,15 @@ function CountSelect({ value, onChange }: { value: number; onChange: (n: number)
   );
 }
 
-export function CouponSection({ value, onChange }: { value: CouponState; onChange: (v: CouponState) => void }) {
+export function CouponSection({
+  value,
+  onChange,
+  channel,
+}: {
+  value: CouponState;
+  onChange: (v: CouponState) => void;
+  channel: Channel;
+}) {
   const [today, setToday] = useState<string | null>(null);
   const [itemPickerFor, setItemPickerFor] = useState<string | null>(null);
   const [offerPickerFor, setOfferPickerFor] = useState<string | null>(null);
@@ -167,8 +177,9 @@ export function CouponSection({ value, onChange }: { value: CouponState; onChang
       <ul className="mt-1.5 space-y-1.5">
         {visible.map((c) => {
           const n = value.catalog[c.id] ?? 0;
+          const usable = couponChannels(c).includes(channel);
           return (
-            <li key={c.id} className="flex items-start gap-2">
+            <li key={c.id} className={`flex items-start gap-2 ${usable ? "" : "opacity-50"}`}>
               <input
                 id={`cp-${c.id}`}
                 type="checkbox"
@@ -178,6 +189,7 @@ export function CouponSection({ value, onChange }: { value: CouponState; onChang
               />
               <label htmlFor={`cp-${c.id}`} className="flex-1 text-zinc-700">
                 {c.title}
+                {!usable && <span className="ml-1 text-xs text-red-500">（{channel === "delivery" ? "歡樂送不適用" : "限歡樂送"}）</span>}
                 <span className="block text-xs text-zinc-400">
                   {c.expires && `到 ${c.expires}`}
                   {c.note && `｜${c.note}`}
