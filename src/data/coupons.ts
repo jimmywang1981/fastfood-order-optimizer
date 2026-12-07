@@ -1,0 +1,194 @@
+import type { GroupRule, ItemQty, Menu, Offer, Slot } from "@/engine/types";
+
+/**
+ * App 優惠券的通用定義。常見券清單與使用者自訂範本都用這個格式，
+ * 再由 couponOffers() 依菜單展開成可計算的 Offer。
+ *
+ * 共同規則（使用者確認）：每張單限用 1 張 App 優惠券；不能和甜心卡同單。
+ */
+export type CouponRule =
+  /** 單筆滿額送：滿 minSpend 元送 items */
+  | { type: "gift"; minSpend: number; items: ItemQty[] }
+  /** 單筆滿額折抵：滿 minSpend 元折 amount 元 */
+  | { type: "discount"; minSpend: number; amount: number }
+  /** 優惠價組合：price 元買 items */
+  | { type: "combo"; price: number; items: ItemQty[] }
+  /** 單點買一送一：指定的單點 offer，付一份價錢拿兩份 */
+  | { type: "bogo"; offerIds: string[] }
+  /**
+   * 買指定餐點送／折：買 offerIds 其中一份（套餐的配餐、飲料照常選），
+   * 折 amountOff 元，並送 gifts 其中一組（多組代表可擇一）。
+   */
+  | { type: "buy"; offerIds: string[]; amountOff?: number; gifts?: ItemQty[][] };
+
+export interface CouponDef {
+  id: string;
+  title: string;
+  /** 本券失效日（含當天），YYYY-MM-DD */
+  expires?: string;
+  /** 解讀規則時的假設，顯示給使用者 */
+  note?: string;
+  rule: CouponRule;
+}
+
+const q = (itemId: string, qty = 1): ItemQty => ({ itemId, qty });
+
+/** 同一組主餐的 ABC／DE 套餐 offer id */
+export const mealIds = (menu: Menu, suffixes: ("abc" | "de" | "cup")[], mains?: string[]) =>
+  menu.offers
+    .filter((o) => o.kind === "meal" && suffixes.some((s) => o.id.endsWith(`_${s}`)))
+    .filter((o) => !mains || mains.some((m) => o.id === `${m}_abc` || o.id === `${m}_de` || o.id === `${m}_cup`))
+    .map((o) => o.id);
+
+/**
+ * 本期常見優惠券：維護者定期用 App「回饋優惠」頁截圖更新。
+ * 來源：screenshots/coupons IMG_3737–3742（2026-12-07）。
+ * 「超值全餐」＝ ABC 與 DE 餐，不含變色杯特餐（使用者確認）；
+ * 「指定」套餐若 App 未列出範圍，暫以全部主餐計算。
+ */
+export function catalogCoupons(menu: Menu): CouponDef[] {
+  const valueMeals = mealIds(menu, ["abc", "de"]);
+  return [
+    {
+      id: "spend300_nugget6",
+      title: "單筆滿 $300 送 6 塊麥克雞塊",
+      expires: "2026-12-13",
+      note: "限手機點餐／歡樂送；門檻含飲料，不含單買變色杯等周邊",
+      rule: { type: "gift", minSpend: 300, items: [q("nugget", 6)] },
+    },
+    {
+      id: "crispy_meal_15off",
+      title: "煙燻／肯瓊勁脆雞腿堡套餐折 $15",
+      expires: "2026-12-17",
+      note: "ABC、DE 餐適用，變色杯特餐不適用",
+      rule: { type: "buy", offerIds: mealIds(menu, ["abc", "de"], ["smoky_crispy", "cajun_crispy"]), amountOff: 15 },
+    },
+    {
+      id: "nugget4_corn_soup",
+      title: "單點 4 塊麥克雞塊送小杯玉米湯",
+      expires: "2027-01-05",
+      rule: { type: "buy", offerIds: ["nugget4"], gifts: [[q("corn_soup_s")]] },
+    },
+    {
+      id: "meal_soup_or_fries",
+      title: "買指定超值全餐送小杯玉米湯或中薯",
+      expires: "2027-01-07",
+      note: "指定範圍未列出，暫以全部 ABC、DE 餐計算",
+      rule: { type: "buy", offerIds: valueMeals, gifts: [[q("corn_soup_s")], [q("fries_m")]] },
+    },
+    {
+      id: "meal_corn_soup",
+      title: "買超值全餐送小杯玉米湯",
+      expires: "2026-12-13",
+      rule: { type: "buy", offerIds: valueMeals, gifts: [[q("corn_soup_s")]] },
+    },
+    {
+      id: "meal_apple_pie",
+      title: "買超值全餐送蘋果派",
+      expires: "2026-12-13",
+      rule: { type: "buy", offerIds: valueMeals, gifts: [[q("pie_apple")]] },
+    },
+    {
+      id: "cone_bogo",
+      title: "單點蛋捲冰淇淋買一送一",
+      expires: "2026-12-13",
+      rule: { type: "bogo", offerIds: ["cone"] },
+    },
+    {
+      id: "coke_sprite_bogo",
+      title: "單點中杯可樂（含 Zero）／雪碧買一送一",
+      expires: "2026-12-15",
+      note: "暫以兩杯同口味計算",
+      rule: { type: "bogo", offerIds: ["coke_m", "zero_m", "sprite_m"] },
+    },
+    {
+      id: "lemon_tea_bogo",
+      title: "單點中杯檸檬風味紅茶買一送一",
+      expires: "2026-12-15",
+      rule: { type: "bogo", offerIds: ["lemon_tea_m"] },
+    },
+  ];
+}
+
+export const CATALOG_UPDATED = "2026-12-07";
+
+/** 一張券展開成的 offers，以及限制它總共能用幾次的群組 */
+export function couponOffers(menu: Menu, def: CouponDef, count: number): { offers: Offer[]; group: GroupRule } {
+  const groupId = `cp_${def.id}`;
+  const base = {
+    kind: "app_coupon" as const,
+    group: ["app_coupon", groupId],
+    periods: ["regular" as const],
+  };
+  const byId = new Map(menu.offers.map((o) => [o.id, o]));
+  const r = def.rule;
+  let offers: Offer[] = [];
+
+  if (r.type === "gift") {
+    offers = [{ ...base, id: `${groupId}`, name: def.title, price: { instore: 0 }, items: r.items, minSpend: r.minSpend }];
+  } else if (r.type === "discount") {
+    offers = [{ ...base, id: `${groupId}`, name: def.title, price: { instore: -r.amount }, items: [], minSpend: r.minSpend }];
+  } else if (r.type === "combo") {
+    offers = [{ ...base, id: `${groupId}`, name: def.title, price: { instore: r.price }, items: r.items }];
+  } else {
+    for (const oid of r.offerIds) {
+      const o = byId.get(oid);
+      if (!o || o.unavailable || o.price.instore === undefined) continue;
+      if (r.type === "bogo") {
+        offers.push({
+          ...base,
+          id: `${groupId}__${oid}`,
+          name: `${def.title}：${o.name} 2 份`,
+          price: { instore: o.price.instore },
+          items: o.items.map((i) => ({ ...i, qty: i.qty * 2 })),
+        });
+      } else {
+        const gifts = r.gifts ?? [];
+        const giftSlot: Slot | undefined =
+          gifts.length > 1 ? { id: "gift", name: "送", options: gifts.map((items) => ({ items, extra: 0 })) } : undefined;
+        offers.push({
+          ...base,
+          id: `${groupId}__${oid}`,
+          name: `${def.title}：${o.name}`,
+          price: { instore: o.price.instore - (r.amountOff ?? 0) },
+          items: [...o.items, ...(gifts.length === 1 ? gifts[0] : [])],
+          slots: [...(o.slots ?? []), ...(giftSlot ? [giftSlot] : [])],
+        });
+      }
+    }
+  }
+  return { offers, group: { id: groupId, maxTotal: count } };
+}
+
+/** 把選用的優惠券加進菜單 */
+export function withCoupons(menu: Menu, selected: { def: CouponDef; count: number }[]): Menu {
+  const extra = selected.filter((s) => s.count > 0).map((s) => couponOffers(menu, s.def, s.count));
+  return {
+    ...menu,
+    offers: [...menu.offers, ...extra.flatMap((e) => e.offers)],
+    groups: [...(menu.groups ?? []), ...extra.map((e) => e.group)],
+  };
+}
+
+/** 產生自訂券的名稱 */
+export function describeRule(menu: Menu, r: CouponRule): string {
+  const name = new Map(menu.items.map((i) => [i.id, i.name]));
+  const offerName = new Map(menu.offers.map((o) => [o.id, o.name]));
+  const list = (items: ItemQty[]) =>
+    items.map((i) => `${name.get(i.itemId) ?? i.itemId}${i.qty > 1 ? ` ×${i.qty}` : ""}`).join("＋") || "（未選）";
+  switch (r.type) {
+    case "gift":
+      return `單筆滿 $${r.minSpend} 送 ${list(r.items)}`;
+    case "discount":
+      return `單筆滿 $${r.minSpend} 折 $${r.amount}`;
+    case "combo":
+      return `${list(r.items)} 優惠價 $${r.price}`;
+    case "bogo":
+      return `${r.offerIds.map((id) => offerName.get(id) ?? id).join("／") || "（未選）"} 買一送一`;
+    case "buy": {
+      const what = r.offerIds.length > 3 ? `${r.offerIds.length} 種餐點` : r.offerIds.map((id) => offerName.get(id) ?? id).join("／");
+      const parts = [r.amountOff ? `折 $${r.amountOff}` : "", r.gifts?.length ? `送 ${r.gifts.map(list).join(" 或 ")}` : ""];
+      return `買 ${what || "（未選）"} ${parts.filter(Boolean).join("、")}`;
+    }
+  }
+}

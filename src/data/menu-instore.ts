@@ -225,6 +225,7 @@ const mainOffers: Offer[] = mains.flatMap((m) => {
     single(`${m.id}`, `${m.name}（單點）`, m.price, m.contents),
     {
       id: `${m.id}_abc`,
+      kind: "meal",
       name: `${m.name} ABC餐`,
       price: { instore: m.price + 70 },
       periods: ["regular"],
@@ -233,6 +234,7 @@ const mainOffers: Offer[] = mains.flatMap((m) => {
     },
     {
       id: `${m.id}_de`,
+      kind: "meal",
       name: `${m.name} DE餐`,
       price: { instore: m.price + 104 },
       periods: ["regular"],
@@ -243,6 +245,7 @@ const mainOffers: Offer[] = mains.flatMap((m) => {
   if (m.cupMeal) {
     list.push({
       id: `${m.id}_cup`,
+      kind: "meal",
       name: `${m.name} 有新藝變色杯特餐`,
       price: { instore: m.cupMeal },
       periods: ["regular"],
@@ -278,7 +281,8 @@ const singleOffers: Offer[] = [
   single("double_oreo_flurry", "雙倍OREO冰炫風", 65, [["double_oreo_flurry"]]),
   single("shake_strawberry", "奶昔（草莓風味）", 79, [["shake_strawberry"]]),
   single("shake_vanilla", "奶昔（香草風味）", 79, [["shake_vanilla"]]),
-  single("color_cup", "有新藝變色杯", 139, [["color_cup"]]),
+  // 單買周邊不計入 App 優惠券的消費門檻（使用者確認）
+  { ...single("color_cup", "有新藝變色杯", 139, [["color_cup"]]), notCountedForMinSpend: true },
   // 飲料
   single("coke_s", "可口可樂（小）", 33, [["coke_s"]]),
   single("coke_m", "可口可樂（中）", 38, [["coke_m"]]),
@@ -353,11 +357,13 @@ const onePlusOne: [id: string, name: string, price: number, contents: Q[]][] = [
 
 const onePlusOneOffers: Offer[] = onePlusOne.map(([id, name, price, contents]) => ({
   id: `1p1_${id}`,
+  kind: "meal",
   name: `1+1星級點：${name}`,
   price: { instore: price },
   periods: ["regular"],
   items: iq(contents),
   slots: [onePlusOneDrinkSlot],
+  tags: ["one_plus_one"],
 }));
 
 // ───────────── 分享盒 + 飲料買一送一 ─────────────
@@ -370,7 +376,7 @@ const shareBoxes: Offer[] = [
   single("box_combo_orig", "雞塊雞腿分享盒（原味雞腿）", 546, [["crispy_orig", 6], ["nugget", 10], ["fries_l", 2]]),
   single("box_combo_spicy", "雞塊雞腿分享盒（辣味雞腿）", 546, [["crispy_spicy", 6], ["nugget", 10], ["fries_l", 2]]),
   single("box_wing", "勁辣香雞翅分享盒", 264, [["wing", 12], ["fries_l"]]),
-].map((o) => ({ ...o, periods: ["regular" as const], tags: ["sharebox"] }));
+].map((o) => ({ ...o, kind: "sharebox" as const, periods: ["regular" as const], tags: ["sharebox"] }));
 
 /** 每組 = 兩杯同樣的飲料，付一杯的價格 */
 const bogoDrinks: [itemId: string, name: string, price: number][] = [
@@ -390,11 +396,80 @@ const bogoDrinks: [itemId: string, name: string, price: number][] = [
 
 const bogoOffers: Offer[] = bogoDrinks.map(([itemId, name, price]) => ({
   id: `bogo_${itemId}`,
-  name: `分享盒飲料買一送一：${name}（2 杯）`,
+  kind: "sharebox_addon",
+  name: `飲料買一送一：${name} 2 杯`,
   price: { instore: price },
   periods: ["regular"],
   items: iq([[itemId, 2]]),
   tags: ["sharebox_bogo"],
+}));
+
+// ───────────── 2026 甜心卡：買 A 區產品送 B 區產品 ─────────────
+// 來源：官網 whats-hot/2026_DessertCard.html 與優惠內容圖（2026/3/18–2027/3/31）。
+// 規則：限單點使用、不得與其他優惠合併；不適用歡樂送；可用於手機點餐。
+// 同一組 A+B 每單限用一次，不同組合可同單多組（maxPerOptionPerOrder）；
+// 不能和 App 優惠券同單（groups 的 sweetheart.excludes）；可以和分享盒、套餐同單（使用者確認）。
+const sweetheartB: Slot = {
+  id: "free",
+  name: "送",
+  maxPerOptionPerOrder: 1,
+  options: [
+    opt([["coke_m"]]),
+    opt([["sprite_m"]]),
+    opt([["zero_m"]]),
+    opt([["lemon_tea_m"]]),
+    opt([["black_tea_m"]]),
+    opt([["green_tea_m"]]),
+    opt([["classic_americano_hot"]]),
+    opt([["classic_americano_ice"]]),
+    opt([["cone"]]),
+    opt([["fries_s"]]),
+    opt([["hot_tea"]]),
+    opt([["milk_tea_hot"]]),
+    // 薯餅只在早餐時段（10:30 前），早餐菜單建立後再加入
+  ],
+};
+
+const sweetheartA: [id: string, name: string, price: number, contents: Q[]][] = [
+  ["premium_latte_ice", "金選那堤（冰）", 87, [["premium_latte_ice"]]],
+  ["premium_latte_hot", "金選那堤（熱）", 87, [["premium_latte_hot"]]],
+  ["premium_americano_ice", "金選美式咖啡（冰）", 60, [["premium_americano_ice"]]],
+  ["premium_americano_hot", "金選美式咖啡（熱）", 60, [["premium_americano_hot"]]],
+  ["classic_latte_ice", "經典那堤（冰）", 77, [["classic_latte_ice"]]],
+  ["classic_latte_hot", "經典那堤（熱）", 77, [["classic_latte_hot"]]],
+  ["classic_cappuccino_ice", "經典卡布奇諾（冰）", 77, [["classic_cappuccino_ice"]]],
+  ["classic_cappuccino_hot", "經典卡布奇諾（熱）", 61, [["classic_cappuccino_hot"]]],
+  ["classic_americano_ice", "經典美式咖啡（冰）", 50, [["classic_americano_ice"]]],
+  ["classic_americano_hot", "經典美式咖啡（熱）", 50, [["classic_americano_hot"]]],
+  ["honey_tea_ice", "蜂蜜紅茶（冰）", 58, [["honey_tea_ice"]]],
+  ["honey_milk_tea_ice", "蜂蜜奶茶（冰）", 68, [["honey_milk_tea_ice"]]],
+  ["honey_milk_tea_hot", "蜂蜜奶茶（熱）", 68, [["honey_milk_tea_hot"]]],
+  ["caramel_milk_tea_ice", "焦糖奶茶（冰）", 68, [["caramel_milk_tea_ice"]]],
+  ["milk_tea_ice", "奶茶（冰）", 50, [["milk_tea_ice"]]],
+  ["coke_m", "可口可樂（中）", 38, [["coke_m"]]],
+  ["sprite_m", "雪碧（中）", 38, [["sprite_m"]]],
+  ["zero_m", "可口可樂 Zero（中）", 38, [["zero_m"]]],
+  ["lemon_tea_m", "檸檬風味紅茶（冰）（中）", 41, [["lemon_tea_m"]]],
+  ["black_tea_m", "無糖紅茶（冰）（中）", 43, [["black_tea_m"]]],
+  ["green_tea_m", "無糖綠茶（冰）（中）", 43, [["green_tea_m"]]],
+  ["nugget4", "麥克雞塊（4塊）", 48, [["nugget", 4]]],
+  ["nugget6", "麥克雞塊（6塊）", 68, [["nugget", 6]]],
+  ["nugget10", "麥克雞塊（10塊）", 109, [["nugget", 10]]],
+  ["fries_l", "薯條（大）", 66, [["fries_l"]]],
+  ["corn_soup_l", "玉米湯（大）", 58, [["corn_soup_l"]]],
+  ["oreo_flurry", "OREO冰炫風", 59, [["oreo_flurry"]]],
+  ["double_oreo_flurry", "雙倍OREO冰炫風", 65, [["double_oreo_flurry"]]],
+];
+
+const sweetheartOffers: Offer[] = sweetheartA.map(([id, name, price, contents]) => ({
+  id: `sweet_${id}`,
+  kind: "coupon",
+  name: `甜心卡：買${name}`,
+  price: { instore: price },
+  periods: ["regular"],
+  items: iq(contents),
+  slots: [sweetheartB],
+  group: "sweetheart",
 }));
 
 // ───────────── Happy Meal（不含讀本 89 元）─────────────
@@ -406,6 +481,7 @@ const happyMealOffers: Offer[] = (
   ] as [string, string, Q[]][]
 ).map(([id, name, contents]) => ({
   id,
+  kind: "meal" as const,
   name: `Happy Meal：${name}（不含讀本）`,
   price: { instore: 89 },
   items: iq(contents),
@@ -438,8 +514,13 @@ export const instoreMenu: Menu = {
     delivery: { feePerOrder: 0, minOrder: 0 },
   },
   addonRules: [{ addonTag: "sharebox_bogo", parentTag: "sharebox", maxPerParent: 2 }],
+  groups: [
+    { id: "sweetheart", requiresOwnership: true, excludes: ["app_coupon"] },
+    // App 專屬優惠券：每單限用 1 張（使用者確認）
+    { id: "app_coupon", maxPerOrder: 1 },
+  ],
   items,
-  offers: [...mainOffers, ...singleOffers, ...onePlusOneOffers, ...shareBoxes, ...bogoOffers, ...happyMealOffers],
+  offers: [...mainOffers, ...singleOffers, ...onePlusOneOffers, ...shareBoxes, ...bogoOffers, ...sweetheartOffers, ...happyMealOffers],
 };
 
 /** 點餐介面的品項分類（只列可以直接想吃的東西） */

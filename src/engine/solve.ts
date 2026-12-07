@@ -59,12 +59,20 @@ function substitutionClosure(menu: Menu): Map<string, Set<string>> {
   return closure;
 }
 
+const groupsOf = (o: Offer): string[] => (o.group === undefined ? [] : Array.isArray(o.group) ? o.group : [o.group]);
+
 function availableOffers(menu: Menu, req: OrderRequest): Offer[] {
   return menu.offers.filter((o) => {
     if (o.unavailable) return false;
+    if (req.allowedKinds && !req.allowedKinds.includes(o.kind ?? "single")) return false;
+    if (req.excludeTags && o.tags?.some((t) => req.excludeTags!.includes(t))) return false;
     if (o.price[req.channel] === undefined) return false;
     if (o.periods && !o.periods.includes(req.period)) return false;
     if (o.requiresOwnership && !(req.ownedOffers?.[o.id] ?? 0)) return false;
+    for (const id of groupsOf(o)) {
+      const g = menu.groups?.find((x) => x.id === id);
+      if (g?.requiresOwnership && !((req.ownedGroups?.[g.id] ?? 0) > 0)) return false;
+    }
     return true;
   });
 }
@@ -96,7 +104,9 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
   const offers = availableOffers(menu, req);
   const K = req.allowSplit ? Math.max(1, req.maxOrders ?? 3) : 1;
   const chRule = menu.channels[req.channel];
-  const closure = substitutionClosure(menu);
+  const closure = req.exactItems
+    ? new Map(menu.items.map((i) => [i.id, new Set([i.id])]))
+    : substitutionClosure(menu);
   const itemName = new Map(menu.items.map((i) => [i.id, i.name]));
 
   const demands: DemandRef[] = [];
@@ -145,6 +155,10 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
     if (k > 0) addRow([[1, `u_${k - 1}`], [-1, u]], ">=", 0); // 打破對稱
 
     const subtotal: [number, string][] = [];
+    /** 每個 offer 自己貢獻的金額項（算消費門檻時要排除自己） */
+    const ownSpend = new Map<number, Set<string>>();
+    /** 不計入消費門檻的金額項 */
+    const notCounted = new Set<string>();
     const groupTerms = new Map<string, [number, string][]>();
 
     offers.forEach((o, oi) => {
@@ -153,12 +167,15 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
       generals.push(n);
       objective.push([price + EPS_LINE, n]);
       subtotal.push([price, n]);
+      const mine = new Set<string>([n]);
+      ownSpend.set(oi, mine);
+      if (o.notCountedForMinSpend) notCounted.add(n);
       const bigM = o.maxPerOrder ?? 50;
       bounds.push(`0 <= ${n} <= ${bigM}`);
       addRow([[1, n], [-bigM, u]], "<=", 0);
-      if (o.group) {
-        if (!groupTerms.has(o.group)) groupTerms.set(o.group, []);
-        groupTerms.get(o.group)!.push([1, n]);
+      for (const g of groupsOf(o)) {
+        if (!groupTerms.has(g)) groupTerms.set(g, []);
+        groupTerms.get(g)!.push([1, n]);
       }
       for (const it of o.items) addSupply(it.itemId, it.qty, n);
 
@@ -171,7 +188,10 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
           if (opt.extra) {
             objective.push([opt.extra, s]);
             subtotal.push([opt.extra, s]);
+            mine.add(s);
+            if (o.notCountedForMinSpend) notCounted.add(s);
           }
+          if (slot.maxPerOptionPerOrder !== undefined) bounds.push(`0 <= ${s} <= ${slot.maxPerOptionPerOrder}`);
           for (const it of opt.items) addSupply(it.itemId, it.qty, s);
         });
         addRow(choiceTerms, "=", 0);
@@ -190,8 +210,35 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
 
     for (const g of menu.groups ?? []) {
       const terms = groupTerms.get(g.id);
-      if (terms) addRow(terms, "<=", g.maxPerOrder);
+      if (terms && g.maxPerOrder !== undefined) addRow(terms, "<=", g.maxPerOrder);
     }
+
+    // 互斥群組：同一張單只能用其中一邊
+    const groupUsed = (id: string) => {
+      const terms = groupTerms.get(id);
+      if (!terms) return null;
+      const y = `y_${id}_${k}`;
+      if (!binaries.includes(y)) {
+        binaries.push(y);
+        addRow([...terms, [-50, y]], "<=", 0);
+      }
+      return y;
+    };
+    for (const g of menu.groups ?? []) {
+      for (const other of g.excludes ?? []) {
+        const a = groupUsed(g.id);
+        const b = groupUsed(other);
+        if (a && b) addRow([[1, a], [1, b]], "<=", 1);
+      }
+    }
+
+    // 消費門檻：同單其他品項金額 ≥ 門檻 × 使用份數
+    offers.forEach((o, oi) => {
+      if (!o.minSpend) return;
+      const mine = ownSpend.get(oi)!;
+      const counted = subtotal.filter(([, v]) => !mine.has(v) && !notCounted.has(v));
+      addRow([...counted, [-o.minSpend, `n_${oi}_${k}`]], ">=", 0);
+    });
     // 有開單就必須至少點一樣東西
     addRow([[1, u], ...offers.map((_, oi) => [-1, `n_${oi}_${k}`] as [number, string])], "<=", 0);
     if (chRule.minOrder > 0) addRow([...subtotal, [-chRule.minOrder, u]], ">=", 0);
@@ -211,6 +258,16 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
       );
     }
   });
+
+  // 群組總量上限（例如同一張 App 優惠券只有 1 張）
+  for (const g of menu.groups ?? []) {
+    if (g.maxTotal === undefined) continue;
+    const terms: [number, string][] = [];
+    offers.forEach((o, oi) => {
+      if (groupsOf(o).includes(g.id)) for (let k = 0; k < K; k++) terms.push([1, `n_${oi}_${k}`]);
+    });
+    if (terms.length) addRow(terms, "<=", g.maxTotal);
+  }
 
   // 分配：每個需求要被滿足，分出去的不能超過供給
   const allocVars = new Map<string, [number, string][]>();
@@ -267,18 +324,39 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
       const qty = val(`n_${oi}_${k}`);
       if (!qty) return;
       const choices: OrderLine["choices"] = [];
+      // 每個欄位展開成 qty 份，用來逐份組合
+      const perSlot: { slot: string; label: string; extra: number }[][] = [];
       (o.slots ?? []).forEach((slot, ti) => {
+        const expanded: { slot: string; label: string; extra: number }[] = [];
         slot.options.forEach((opt, j) => {
           const q = val(`s_${oi}_${ti}_${j}_${k}`);
           if (!q) return;
           const label =
             opt.items
-              .map((it) => `${itemName.get(it.itemId) ?? it.itemId}${it.qty > 1 ? ` x${it.qty}` : ""}`)
+              .map((it) => `${itemName.get(it.itemId) ?? it.itemId}${it.qty > 1 ? ` ×${it.qty}` : ""}`)
               .join(" + ") || "不需要";
           choices.push({ slot: slot.name, label, qty: q, extra: opt.extra });
+          for (let r = 0; r < q; r++) expanded.push({ slot: slot.name, label, extra: opt.extra });
         });
+        perSlot.push(expanded);
       });
-      lines.push({ offerId: o.id, name: o.name, qty, unitPrice: o.price[req.channel]!, choices });
+      const units: OrderLine["units"] = [];
+      for (let u = 0; u < qty; u++) {
+        const unitChoices = perSlot.map((list) => list[u]).filter(Boolean);
+        const key = JSON.stringify(unitChoices);
+        const same = units.find((x) => JSON.stringify(x.choices) === key);
+        if (same) same.qty++;
+        else units.push({ qty: 1, choices: unitChoices });
+      }
+      lines.push({
+        offerId: o.id,
+        name: o.name,
+        kind: o.kind ?? "single",
+        qty,
+        unitPrice: o.price[req.channel]!,
+        choices,
+        units,
+      });
     });
     const subtotal = lines.reduce(
       (s, l) => s + l.qty * l.unitPrice + l.choices.reduce((c, ch) => c + ch.qty * ch.extra, 0),

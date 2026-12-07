@@ -32,6 +32,8 @@ export interface Slot {
   id: string;
   name: string;
   options: SlotOption[];
+  /** 同一張單中，同一份 offer 的每個選項最多選幾次（甜心卡：同一組 A+B 每單限一次） */
+  maxPerOptionPerOrder?: number;
 }
 
 export interface SlotOption {
@@ -40,9 +42,14 @@ export interface SlotOption {
   extra: number;
 }
 
+/** 結果顯示的分類：分享盒 → 套餐 → 單點；分享盒附屬優惠跟著分享盒顯示 */
+export type OfferKind = "sharebox" | "sharebox_addon" | "meal" | "single" | "coupon" | "app_coupon";
+
 export interface Offer {
   id: string;
   name: string;
+  /** 顯示分類，未指定視為單點 */
+  kind?: OfferKind;
   /** 各管道的價格；沒有列出的管道代表該管道不提供 */
   price: Partial<Record<Channel, number>>;
   /** 供應時段；未指定代表全天 */
@@ -55,12 +62,16 @@ export interface Offer {
   maxPerOrder?: number;
   /** 全部訂單合計最多幾份（例如使用者手上只有 2 張這種券） */
   maxTotal?: number;
-  /** 互斥群組，例如所有優惠券同屬 "coupon" 群組，限制每單總張數 */
-  group?: string;
+  /** 所屬群組（可多個），例如 App 優惠券同屬 "app_coupon"（每單限 1 張），且各券自成一組限制總張數 */
+  group?: string | string[];
   /** 需要使用者持有才能用（App 優惠券、甜心卡），id 對應 OrderRequest.ownedOffers */
   requiresOwnership?: boolean;
   /** 標籤，用於附屬優惠規則，例如分享盒標 "sharebox" */
   tags?: string[];
+  /** 消費門檻：同一張單其他品項的金額需達到此金額才能使用（例如滿 300 送雞塊） */
+  minSpend?: number;
+  /** 不計入消費門檻（單買周邊商品，例如變色杯、娃娃） */
+  notCountedForMinSpend?: boolean;
   /** 目前無供應（App 顯示「現無供應」），保留資料但不參與計算 */
   unavailable?: boolean;
 }
@@ -78,7 +89,14 @@ export interface AddonRule {
 
 export interface GroupRule {
   id: string;
-  maxPerOrder: number;
+  /** 每張單最多幾份；未指定代表不限 */
+  maxPerOrder?: number;
+  /** 全部訂單合計最多幾份；未指定代表不限 */
+  maxTotal?: number;
+  /** 需要使用者持有（例如甜心卡）：OrderRequest.ownedGroups[id] 為 0 時整個群組不能用 */
+  requiresOwnership?: boolean;
+  /** 不能和哪些群組出現在同一張單（例如甜心卡不能和 App 優惠券同單） */
+  excludes?: string[];
 }
 
 export interface ChannelRule {
@@ -121,6 +139,14 @@ export interface OrderRequest {
   maxOrders?: number;
   /** 使用者持有的優惠：offerId → 張數 */
   ownedOffers?: Record<string, number>;
+  /** 只用這些種類的 offer（未指定 = 全部），例如只用單點：["single"] */
+  allowedKinds?: OfferKind[];
+  /** 排除帶有這些標籤的 offer，例如不用 1+1：["one_plus_one"] */
+  excludeTags?: string[];
+  /** 不做升級替代：想要中薯就只能拿中薯 */
+  exactItems?: boolean;
+  /** 使用者持有的卡：群組 id → 是否持有（> 0 代表持有，例如 { sweetheart: 1 }） */
+  ownedGroups?: Record<string, number>;
 }
 
 export interface OrderLine {
@@ -128,8 +154,14 @@ export interface OrderLine {
   name: string;
   qty: number;
   unitPrice: number;
-  /** 各欄位選了什麼，與加價 */
+  kind: OfferKind;
+  /** 各欄位選了什麼，與加價（全部份數加總） */
   choices: { slot: string; label: string; qty: number; extra: number }[];
+  /**
+   * 逐份拆開後、相同組合合併的明細，例如
+   * [{ qty: 2, choices: [配餐:中薯, 飲料:可樂] }, { qty: 1, choices: [配餐:中薯, 飲料:美式 +10] }]
+   */
+  units: { qty: number; choices: { slot: string; label: string; extra: number }[] }[];
 }
 
 export interface PlannedOrder {

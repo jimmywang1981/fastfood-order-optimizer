@@ -1,49 +1,66 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { catalogCoupons, withCoupons } from "@/data/coupons";
 import { anyDrinkIds, instoreMenu as menu } from "@/data/menu-instore";
-import { loadSolver, solveIndividually, solveOrder } from "@/engine/solve";
-import type { OrderRequest, Person, Plan } from "@/engine/types";
+import { loadSolver, solveOrder } from "@/engine/solve";
+import type { OrderRequest, Plan } from "@/engine/types";
+import { type CouponState, CouponSection, customDef, emptyCoupons, formReady, todayTW } from "./CouponSection";
 import { ItemPicker } from "./ItemPicker";
-import { PlanView } from "./PlanView";
+import { type ScenarioId, type ScenarioResults, PlanView } from "./PlanView";
 
-/** 介面上的一位用餐者：想吃的品項與數量 */
-interface Diner {
-  id: string;
-  name: string;
-  wants: { itemId: string; qty: number }[];
-  /** 飲料都可以（不指定種類） */
-  anyDrink: boolean;
+/** 整張訂單要的東西：品項與數量，加上「飲料都可以」幾杯 */
+interface Wants {
+  items: { itemId: string; qty: number }[];
+  anyDrink: number;
 }
 
 interface Settings {
   allowSplit: boolean;
   maxOrders: number;
+  /** 是否持有 2026 甜心卡（張數不影響用法） */
+  sweetheart: boolean;
 }
+
+const defaultSettings: Settings = { allowSplit: false, maxOrders: 2, sweetheart: false };
+const emptyWants: Wants = { items: [], anyDrink: 0 };
 
 const STORAGE_KEY = "order-optimizer:v1";
 const itemName = new Map(menu.items.map((i) => [i.id, i.name]));
-let idSeq = 0;
-/** 只在事件處理中呼叫（預渲染時不能讀取目前時間） */
-const newId = () => `p${Date.now().toString(36)}${idSeq++}`;
-const newDiner = (n: number, id = newId()): Diner => ({ id, name: `第 ${n} 位`, wants: [], anyDrink: false });
 
-function toPeople(diners: Diner[]): Person[] {
-  return diners.map((d) => ({
-    id: d.id,
-    name: d.name,
-    wants: [
-      ...d.wants.map((w) => ({ acceptable: [w.itemId], qty: w.qty })),
-      ...(d.anyDrink ? [{ acceptable: anyDrinkIds, qty: 1 }] : []),
-    ],
-  }));
+/** 舊版存的是每個人各自的清單，合併成一張 */
+function migrateDiners(diners: { wants: { itemId: string; qty: number }[]; anyDrink: boolean }[]): Wants {
+  const items: Wants["items"] = [];
+  for (const d of diners) {
+    for (const w of d.wants) {
+      const existing = items.find((x) => x.itemId === w.itemId);
+      if (existing) existing.qty += w.qty;
+      else items.push({ ...w });
+    }
+  }
+  return { items, anyDrink: diners.filter((d) => d.anyDrink).length };
+}
+
+function QtyControl({ qty, onChange }: { qty: number; onChange: (q: number) => void }) {
+  return (
+    <span className="flex items-center gap-2">
+      <button aria-label="減少" className="h-7 w-7 rounded-full bg-zinc-100 text-zinc-700" onClick={() => onChange(qty - 1)}>
+        −
+      </button>
+      <span className="w-6 text-center tabular-nums">{qty}</span>
+      <button aria-label="增加" className="h-7 w-7 rounded-full bg-zinc-100 text-zinc-700" onClick={() => onChange(qty + 1)}>
+        +
+      </button>
+    </span>
+  );
 }
 
 export default function OrderApp() {
-  const [diners, setDiners] = useState<Diner[]>(() => [newDiner(1, "p1"), newDiner(2, "p2")]);
-  const [settings, setSettings] = useState<Settings>({ allowSplit: false, maxOrders: 2 });
-  const [pickerFor, setPickerFor] = useState<string | null>(null);
-  const [result, setResult] = useState<{ plan: Plan; individual: number | null } | null>(null);
+  const [wants, setWants] = useState<Wants>(emptyWants);
+  const [settings, setSettings] = useState<Settings>(defaultSettings);
+  const [coupons, setCoupons] = useState<CouponState>(emptyCoupons);
+  const [picking, setPicking] = useState(false);
+  const [results, setResults] = useState<ScenarioResults | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -51,11 +68,21 @@ export default function OrderApp() {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-      if (saved?.diners?.length) {
+      if (saved?.wants?.items) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- 只在掛載時還原一次
-        setDiners(saved.diners);
-        setSettings(saved.settings ?? { allowSplit: false, maxOrders: 2 });
+        setWants({ ...emptyWants, ...saved.wants });
+      } else if (saved?.diners?.length) {
+        setWants(migrateDiners(saved.diners));
       }
+      if (saved?.settings) {
+        setSettings({
+          ...defaultSettings,
+          ...saved.settings,
+          // 舊版存的是張數
+          sweetheart: saved.settings.sweetheart ?? (saved.settings.sweetheartCards ?? 0) > 0,
+        });
+      }
+      if (saved?.coupons?.catalog) setCoupons({ ...emptyCoupons, ...saved.coupons });
     } catch {
       /* 壞掉的儲存資料直接忽略 */
     }
@@ -63,48 +90,75 @@ export default function OrderApp() {
     loadSolver({ locateFile: (f: string) => `/${f}` }).catch(() => {});
   }, []);
   useEffect(() => {
-    if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify({ diners, settings }));
-  }, [diners, settings, loaded]);
+    if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify({ wants, settings, coupons }));
+  }, [wants, settings, coupons, loaded]);
 
-  const update = (id: string, fn: (d: Diner) => Diner) => {
-    setDiners((ds) => ds.map((d) => (d.id === id ? fn(d) : d)));
-    setResult(null);
+  const changeWants = (fn: (w: Wants) => Wants) => {
+    setWants(fn);
+    setResults(null);
   };
-
-  const addWant = (id: string, itemId: string) =>
-    update(id, (d) => {
-      const existing = d.wants.find((w) => w.itemId === itemId);
+  const addItem = (itemId: string) =>
+    changeWants((w) => {
+      const existing = w.items.find((x) => x.itemId === itemId);
       return {
-        ...d,
-        wants: existing
-          ? d.wants.map((w) => (w.itemId === itemId ? { ...w, qty: w.qty + (itemId === "nugget" ? 6 : 1) } : w))
-          : [...d.wants, { itemId, qty: itemId === "nugget" ? 6 : itemId.startsWith("crispy") ? 2 : 1 }],
+        ...w,
+        items: existing
+          ? w.items.map((x) => (x.itemId === itemId ? { ...x, qty: x.qty + (itemId === "nugget" ? 6 : 1) } : x))
+          : [...w.items, { itemId, qty: itemId === "nugget" ? 6 : itemId.startsWith("crispy") ? 2 : 1 }],
       };
     });
-
-  const setQty = (id: string, itemId: string, qty: number) =>
-    update(id, (d) => ({
-      ...d,
-      wants: qty <= 0 ? d.wants.filter((w) => w.itemId !== itemId) : d.wants.map((w) => (w.itemId === itemId ? { ...w, qty } : w)),
+  const setQty = (itemId: string, qty: number) =>
+    changeWants((w) => ({
+      ...w,
+      items: qty <= 0 ? w.items.filter((x) => x.itemId !== itemId) : w.items.map((x) => (x.itemId === itemId ? { ...x, qty } : x)),
     }));
 
-  const hasWants = diners.some((d) => d.wants.length || d.anyDrink);
-  const pickerDiner = useMemo(() => diners.find((d) => d.id === pickerFor) ?? null, [diners, pickerFor]);
+  const hasWants = wants.items.length > 0 || wants.anyDrink > 0;
 
   async function calculate() {
     setBusy(true);
     try {
-      const req: OrderRequest = {
+      const base: OrderRequest = {
         channel: "instore",
         period: "regular",
-        people: toPeople(diners.filter((d) => d.wants.length || d.anyDrink)),
+        people: [
+          {
+            id: "all",
+            name: "全部",
+            wants: [
+              ...wants.items.map((w) => ({ acceptable: [w.itemId], qty: w.qty })),
+              ...(wants.anyDrink > 0 ? [{ acceptable: anyDrinkIds, qty: wants.anyDrink }] : []),
+            ],
+          },
+        ],
         allowSplit: settings.allowSplit,
         maxOrders: settings.maxOrders,
       };
-      const plan = await solveOrder(menu, req);
-      const individual = plan.status === "optimal" ? await solveIndividually(menu, req) : null;
-      setResult({ plan, individual });
+      const today = todayTW();
+      const fullMenu = withCoupons(menu, [
+        ...catalogCoupons(menu)
+          .filter((d) => (coupons.catalog[d.id] ?? 0) > 0 && (!d.expires || d.expires >= today))
+          .map((def) => ({ def, count: coupons.catalog[def.id] })),
+        ...coupons.custom.filter((c) => c.enabled && formReady(c.form)).map((c) => ({ def: customDef(c), count: c.count })),
+      ]);
+
+      // 先算「全部使用」並顯示，另外兩種接著補上
+      const all = await solveOrder(fullMenu, { ...base, ownedGroups: { sweetheart: settings.sweetheart ? 1 : 0 } });
+      setResults({ all });
       requestAnimationFrame(() => document.getElementById("result")?.scrollIntoView({ behavior: "smooth" }));
+      if (all.status !== "optimal") return;
+
+      const scenarios: [ScenarioId, () => Promise<Plan>][] = [
+        // 只用套餐：單點＋套餐，不用分享盒、1+1、甜心卡、App 優惠券
+        ["meals", () => solveOrder(menu, { ...base, allowedKinds: ["single", "meal"], excludeTags: ["one_plus_one"] })],
+        // 全部單點：不做升級替代
+        ["singles", () => solveOrder(menu, { ...base, allowedKinds: ["single"], exactItems: true })],
+      ];
+      for (const [id, run] of scenarios) {
+        await new Promise((r) => setTimeout(r, 0)); // 求解會占住主執行緒，先讓畫面更新
+        const plan = await run();
+        setResults((r) => (r ? { ...r, [id]: plan } : r));
+      }
     } finally {
       setBusy(false);
     }
@@ -115,7 +169,7 @@ export default function OrderApp() {
       <header className="mb-5">
         <h1 className="text-2xl font-bold text-zinc-900">多人點餐省錢計算</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          選好每個人想吃的，算出最划算的點法。非官方工具，價格以官方 App 為準（資料更新：{menu.updatedAt}）。
+          選好這次要點的東西和數量，算出最划算的點法。非官方工具，價格以官方 App 為準（資料更新：{menu.updatedAt}）。
         </p>
       </header>
 
@@ -133,7 +187,7 @@ export default function OrderApp() {
             checked={settings.allowSplit}
             onChange={(e) => {
               setSettings((s) => ({ ...s, allowSplit: e.target.checked }));
-              setResult(null);
+              setResults(null);
             }}
           />
           允許拆成多張單結帳
@@ -143,7 +197,7 @@ export default function OrderApp() {
               value={settings.maxOrders}
               onChange={(e) => {
                 setSettings((s) => ({ ...s, maxOrders: Number(e.target.value) }));
-                setResult(null);
+                setResults(null);
               }}
             >
               {[2, 3, 4].map((n) => (
@@ -154,89 +208,79 @@ export default function OrderApp() {
             </select>
           )}
         </label>
+        <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-amber-500"
+            checked={settings.sweetheart}
+            onChange={(e) => {
+              setSettings((s) => ({ ...s, sweetheart: e.target.checked }));
+              setResults(null);
+            }}
+          />
+          我有 2026 甜心卡（買 A 送 B）
+        </label>
+        {settings.sweetheart && (
+          <p className="mt-1 pl-6 text-xs text-zinc-400">
+            同一組 A＋B 每張單限用一次，不同組合可以同單；限單點，不能和 App 優惠券同單，不適用歡樂送。
+          </p>
+        )}
+        <CouponSection
+          value={coupons}
+          onChange={(next) => {
+            setCoupons(next);
+            setResults(null);
+          }}
+        />
       </section>
 
-      <div className="space-y-3">
-        {diners.map((d) => (
-          <section key={d.id} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
-            <div className="flex items-center gap-2">
-              <input
-                aria-label="名字"
-                className="min-w-0 flex-1 rounded-md border border-transparent px-1 text-base font-semibold text-zinc-900 hover:border-zinc-200 focus:border-amber-400 focus:outline-none"
-                value={d.name}
-                onChange={(e) => update(d.id, (x) => ({ ...x, name: e.target.value }))}
-              />
-              {diners.length > 1 && (
-                <button
-                  className="text-sm text-zinc-400 hover:text-red-500"
-                  onClick={() => {
-                    setDiners((ds) => ds.filter((x) => x.id !== d.id));
-                    setResult(null);
-                  }}
-                >
-                  移除
-                </button>
-              )}
-            </div>
-
-            {d.wants.length > 0 && (
-              <ul className="mt-2 divide-y divide-zinc-100">
-                {d.wants.map((w) => (
-                  <li key={w.itemId} className="flex items-center justify-between py-1.5 text-sm">
-                    <span className="text-zinc-800">{itemName.get(w.itemId)}</span>
-                    <span className="flex items-center gap-2">
-                      <button
-                        aria-label="減少"
-                        className="h-7 w-7 rounded-full bg-zinc-100 text-zinc-700"
-                        onClick={() => setQty(d.id, w.itemId, w.qty - 1)}
-                      >
-                        −
-                      </button>
-                      <span className="w-6 text-center tabular-nums">{w.qty}</span>
-                      <button
-                        aria-label="增加"
-                        className="h-7 w-7 rounded-full bg-zinc-100 text-zinc-700"
-                        onClick={() => setQty(d.id, w.itemId, w.qty + 1)}
-                      >
-                        +
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+      <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
+        <h2 className="text-base font-semibold text-zinc-900">要點什麼</h2>
+        {!hasWants && (
+          <p className="mt-1 text-sm text-zinc-400">例如：大麥克 2、中薯 2、雞塊 12 塊、可樂 1、飲料都可以 1。</p>
+        )}
+        {hasWants && (
+          <ul className="mt-2 divide-y divide-zinc-100">
+            {wants.items.map((w) => (
+              <li key={w.itemId} className="flex items-center justify-between py-1.5 text-sm">
+                <span className="text-zinc-800">{itemName.get(w.itemId)}</span>
+                <QtyControl qty={w.qty} onChange={(q) => setQty(w.itemId, q)} />
+              </li>
+            ))}
+            {wants.anyDrink > 0 && (
+              <li className="flex items-center justify-between py-1.5 text-sm">
+                <span className="text-zinc-800">
+                  飲料都可以 <span className="text-xs text-zinc-400">（挑最划算的）</span>
+                </span>
+                <QtyControl qty={wants.anyDrink} onChange={(q) => changeWants((w) => ({ ...w, anyDrink: Math.max(0, q) }))} />
+              </li>
             )}
+          </ul>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            className="rounded-full bg-amber-100 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-200"
+            onClick={() => setPicking(true)}
+          >
+            ＋ 加品項
+          </button>
+          <button
+            className="rounded-full bg-zinc-100 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-200"
+            onClick={() => changeWants((w) => ({ ...w, anyDrink: w.anyDrink + 1 }))}
+          >
+            ＋ 飲料都可以
+          </button>
+          {hasWants && (
+            <button className="ml-auto text-sm text-zinc-400 hover:text-red-500" onClick={() => changeWants(() => emptyWants)}>
+              全部清除
+            </button>
+          )}
+        </div>
+      </section>
 
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <button
-                className="rounded-full bg-amber-100 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-200"
-                onClick={() => setPickerFor(d.id)}
-              >
-                ＋ 加想吃的
-              </button>
-              <label className="flex items-center gap-1.5 text-sm text-zinc-600">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-amber-500"
-                  checked={d.anyDrink}
-                  onChange={(e) => update(d.id, (x) => ({ ...x, anyDrink: e.target.checked }))}
-                />
-                飲料都可以
-              </label>
-            </div>
-          </section>
-        ))}
-      </div>
-
-      <button
-        className="mt-3 w-full rounded-2xl border-2 border-dashed border-zinc-300 py-3 text-sm text-zinc-500 hover:border-amber-400 hover:text-amber-700"
-        onClick={() => setDiners((ds) => [...ds, newDiner(ds.length + 1)])}
-      >
-        ＋ 再加一位
-      </button>
-
-      {result && (
+      {results && (
         <div id="result" className="mt-6">
-          <PlanView plan={result.plan} individual={result.individual} itemName={itemName} />
+          <PlanView results={results} itemName={itemName} />
         </div>
       )}
 
@@ -250,12 +294,12 @@ export default function OrderApp() {
         </button>
       </div>
 
-      {pickerDiner && (
+      {picking && (
         <ItemPicker
-          title={`${pickerDiner.name} 想吃什麼？`}
-          onPick={(itemId) => addWant(pickerDiner.id, itemId)}
-          selected={new Map(pickerDiner.wants.map((w) => [w.itemId, w.qty]))}
-          onClose={() => setPickerFor(null)}
+          title="要點什麼？"
+          onPick={addItem}
+          selected={new Map(wants.items.map((w) => [w.itemId, w.qty]))}
+          onClose={() => setPicking(false)}
         />
       )}
     </div>

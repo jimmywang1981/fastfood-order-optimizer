@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { solveIndividually, solveOrder } from "@/engine/solve";
 import type { OrderRequest, Person } from "@/engine/types";
+import { catalogCoupons, couponOffers, withCoupons } from "./coupons";
 import { instoreMenu as menu, itemCategories } from "./menu-instore";
 
 const person = (id: string, wants: [string[], number][]): Person => ({
@@ -88,5 +89,136 @@ describe("用真實菜單求解", () => {
     const ms = performance.now() - t;
     expect(plan.status).toBe("optimal");
     expect(ms).toBeLessThan(5000);
+  });
+
+  it("甜心卡：有勾選才用，買 6 塊雞塊送小薯", async () => {
+    const people = [person("A", [[["nugget"], 6], [["fries_s"], 1]])];
+    const without = await solveOrder(menu, req(people));
+    expect(used(without).some((id) => id.startsWith("sweet_"))).toBe(false);
+    const withCard = await solveOrder(menu, req(people, { ownedGroups: { sweetheart: 1 } }));
+    expect(withCard.total).toBe(68);
+    const line = withCard.orders[0].lines[0];
+    expect(line.offerId).toBe("sweet_nugget6");
+    expect(line.kind).toBe("coupon");
+    expect(line.units[0].choices[0].label).toBe("小薯");
+  });
+
+  it("甜心卡：同一組 A+B 每單限一次，不同組合可以同單", async () => {
+    const coupons = (p: Awaited<ReturnType<typeof solveOrder>>) =>
+      p.orders.flatMap((o) => o.lines).filter((l) => l.kind === "coupon");
+    // 兩人都要大杯玉米湯 + 小薯：同組合只能一組
+    const same = ["A", "B"].map((n) => person(n, [[["corn_soup_l"], 1], [["fries_s"], 1]]));
+    const p1 = await solveOrder(menu, req(same, { ownedGroups: { sweetheart: 1 } }));
+    expect(p1.status).toBe("optimal");
+    for (const l of coupons(p1)) for (const c of l.choices) expect(c.qty, `${l.name} 送 ${c.label}`).toBe(1);
+    const soupFries = coupons(p1).find((l) => l.offerId === "sweet_corn_soup_l");
+    expect(soupFries?.choices.filter((c) => c.label === "小薯").length ?? 0).toBeLessThanOrEqual(1);
+    // 大杯玉米湯 + 小薯、大杯玉米湯 + 蛋捲冰淇淋：不同組合，兩組都能用
+    const diff = [person("A", [[["corn_soup_l"], 1], [["fries_s"], 1]]), person("B", [[["corn_soup_l"], 1], [["cone"], 1]])];
+    const p2 = await solveOrder(menu, req(diff, { ownedGroups: { sweetheart: 1 } }));
+    expect(coupons(p2).reduce((s, l) => s + l.qty, 0)).toBe(2);
+    expect(p2.total).toBe(116);
+  });
+
+  it("App 優惠券：滿額才送，且不能和甜心卡同單", async () => {
+    const def = catalogCoupons(menu).find((c) => c.id === "spend300_nugget6")!;
+    const m = withCoupons(menu, [{ def, count: 1 }]);
+    const cheap = await solveOrder(m, req([person("A", [[["nugget"], 6]])]));
+    expect(used(cheap).some((id) => id.startsWith("cp_"))).toBe(false);
+    const people = ["A", "B", "C"].map((n) => person(n, [[["bigmac"], 1], [["fries_m"], 1], [["coke_m"], 1]]));
+    people.push(person("D", [[["nugget"], 6], [["fries_s"], 1]]));
+    const plan = await solveOrder(m, req(people, { ownedGroups: { sweetheart: 1 } }));
+    const ids = used(plan);
+    expect(ids.some((id) => id.startsWith("cp_")) && ids.some((id) => id.startsWith("sweet_"))).toBe(false);
+    // 拆單時可以一張用甜心卡、一張用優惠券
+    const split = await solveOrder(m, req(people, { ownedGroups: { sweetheart: 1 }, allowSplit: true, maxOrders: 2 }));
+    for (const o of split.orders) {
+      const kinds = new Set(o.lines.map((l) => l.kind));
+      expect(kinds.has("coupon") && kinds.has("app_coupon")).toBe(false);
+    }
+    expect(split.total).toBeLessThanOrEqual(plan.total);
+  });
+
+  it("常見優惠券清單：每張都能展開，引用的品項都存在", () => {
+    const itemIds = new Set(menu.items.map((i) => i.id));
+    for (const def of catalogCoupons(menu)) {
+      const { offers } = couponOffers(menu, def, 1);
+      expect(offers.length, def.id).toBeGreaterThan(0);
+      for (const o of offers) {
+        const refs = [...o.items, ...(o.slots ?? []).flatMap((s) => s.options.flatMap((x) => x.items))];
+        for (const r of refs) expect(itemIds.has(r.itemId), `${o.id} → ${r.itemId}`).toBe(true);
+      }
+    }
+  });
+
+  it("買套餐送蘋果派：一張券只能用一次", async () => {
+    const def = catalogCoupons(menu).find((c) => c.id === "meal_apple_pie")!;
+    const people = ["A", "B"].map((n) => person(n, [[["bigmac"], 1], [["fries_m"], 1], [["coke_m"], 1], [["pie_apple"], 1]]));
+    const plan = await solveOrder(withCoupons(menu, [{ def, count: 1 }]), req(people));
+    const lines = plan.orders.flatMap((o) => o.lines).filter((l) => l.kind === "app_coupon");
+    expect(lines.reduce((s, l) => s + l.qty, 0)).toBe(1);
+    expect(plan.total).toBe(148 * 2 + 40);
+  });
+
+  it("三種方案：全部單點、只用套餐、全部使用", async () => {
+    const wants = [person("A", [[["bigmac"], 2], [["fries_m"], 2], [["coke_m"], 2], [["nugget"], 6]])];
+    const singles = await solveOrder(menu, req(wants, { allowedKinds: ["single"], exactItems: true }));
+    expect(singles.total).toBe(78 * 2 + 50 * 2 + 38 * 2 + 68);
+    expect(singles.orders[0].lines.every((l) => l.kind === "single")).toBe(true);
+    const meals = await solveOrder(menu, req(wants, { allowedKinds: ["single", "meal"], excludeTags: ["one_plus_one"] }));
+    expect(meals.orders[0].lines.some((l) => l.offerId.startsWith("1p1_"))).toBe(false);
+    expect(meals.total).toBeLessThan(singles.total);
+    const all = await solveOrder(menu, req(wants));
+    expect(all.total).toBeLessThanOrEqual(meals.total);
+  });
+
+  it("全部單點不升級替代：要中薯就買中薯", async () => {
+    // 只能買剛好的小薯，不會用中薯、大薯或其他東西代替
+    const plan = await solveOrder(menu, req([person("A", [[["fries_s"], 1]])], { allowedKinds: ["single"], exactItems: true }));
+    expect(plan.orders[0].lines.map((l) => l.offerId)).toEqual(["fries_s"]);
+  });
+
+  it("滿額門檻不計單買變色杯", async () => {
+    const def = catalogCoupons(menu).find((c) => c.id === "spend300_nugget6")!;
+    const m = withCoupons(menu, [{ def, count: 1 }]);
+    // 變色杯 139 + 大麥克 ABC 148 + 雞塊 = 單買變色杯不算，門檻不夠
+    const p = await solveOrder(m, req([person("A", [[["color_cup"], 1], [["bigmac"], 1], [["fries_m"], 1], [["coke_m"], 1], [["nugget"], 6]])]));
+    expect(used(p).some((id) => id.startsWith("cp_"))).toBe(false);
+  });
+
+  it("蛋捲買一送一、套餐折 15、滿額折抵", async () => {
+    const all = catalogCoupons(menu);
+    const cone = await solveOrder(
+      withCoupons(menu, [{ def: all.find((c) => c.id === "cone_bogo")!, count: 1 }]),
+      req([person("A", [[["cone"], 2]])]),
+    );
+    expect(cone.total).toBe(18);
+    const crispy = await solveOrder(
+      withCoupons(menu, [{ def: all.find((c) => c.id === "crispy_meal_15off")!, count: 1 }]),
+      req([person("A", [[["cajun_crispy"], 1], [["fries_m"], 1], [["coke_m"], 1]])]),
+    );
+    expect(crispy.total).toBe(99 + 70 - 15);
+    const discount = {
+      id: "d",
+      title: "滿 199 折 30",
+      rule: { type: "discount" as const, minSpend: 199, amount: 30 },
+    };
+    const d = await solveOrder(
+      withCoupons(menu, [{ def: discount, count: 1 }]),
+      req([person("A", [[["bigarch"], 1], [["fries_m"], 1], [["coke_m"], 1]])]),
+    );
+    expect(d.total).toBe(239 - 30);
+  });
+
+  it("套餐逐份明細：不同飲料分開列出", async () => {
+    const people = [
+      person("A", [[["bigmac"], 1], [["fries_m"], 1], [["coke_m"], 1]]),
+      person("B", [[["bigmac"], 1], [["fries_m"], 1], [["classic_americano_hot"], 1]]),
+    ];
+    const plan = await solveOrder(menu, req(people));
+    const meal = plan.orders[0].lines.find((l) => l.offerId === "bigmac_abc")!;
+    expect(meal.qty).toBe(2);
+    expect(meal.units.length).toBe(2);
+    expect(meal.units.every((u) => u.qty === 1)).toBe(true);
   });
 });

@@ -1,92 +1,199 @@
-import type { Plan } from "@/engine/types";
+"use client";
 
-export function PlanView({
-  plan,
-  individual,
-  itemName,
-}: {
-  plan: Plan;
-  individual: number | null;
-  itemName: Map<string, string>;
-}) {
-  if (plan.status !== "optimal") {
-    return <div className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{plan.message}</div>;
+import { useState } from "react";
+import type { OrderLine, Plan, PlannedOrder } from "@/engine/types";
+
+export type ScenarioId = "singles" | "meals" | "all";
+/** 三種方案的結果；「全部使用」先算出來，另外兩種陸續補上 */
+export type ScenarioResults = { all: Plan } & Partial<Record<Exclude<ScenarioId, "all">, Plan>>;
+
+/** 由簡單到複雜；同價時推薦較簡單的 */
+const SCENARIOS: { id: ScenarioId; label: string; hint: string }[] = [
+  { id: "singles", label: "全部單點", hint: "照點的東西一樣一樣買，不升級替代" },
+  { id: "meals", label: "只用套餐", hint: "單點加套餐，不用分享盒、1+1、甜心卡、優惠券" },
+  { id: "all", label: "全部使用", hint: "分享盒、1+1、甜心卡、優惠券都算" },
+];
+
+type Unit = OrderLine["units"][number];
+
+/** 一個顯示列：名稱、份數、金額，以及下方的明細 */
+interface Row {
+  key: string;
+  name: string;
+  qty: number;
+  amount: number;
+  details: { text: string; extra?: number }[];
+}
+
+const unitAmount = (l: OrderLine, u: Unit) => (l.unitPrice + u.choices.reduce((s, c) => s + c.extra, 0)) * u.qty;
+
+/** 套餐明細：配餐、飲料、加價購寫在同一份套餐下面 */
+const unitDetails = (u: Unit) =>
+  u.choices
+    .filter((c) => !(c.slot === "加價購" && c.label === "不需要"))
+    .map((c) => ({ text: `${c.slot}：${c.label}`, extra: c.extra || undefined }));
+
+function buildSections(order: PlannedOrder) {
+  const boxes: Row[] = [];
+  const meals: Row[] = [];
+  const singles: Row[] = [];
+  const coupons: Row[] = [];
+  const appCoupons: Row[] = [];
+
+  // 分享盒逐盒列出，附屬的飲料買一送一每盒最多 2 組，依序分配
+  const addons = order.lines
+    .filter((l) => l.kind === "sharebox_addon")
+    .flatMap((l) => Array.from({ length: l.qty }, () => l));
+  for (const l of order.lines.filter((x) => x.kind === "sharebox")) {
+    for (let i = 0; i < l.qty; i++) {
+      const mine = addons.splice(0, 2);
+      boxes.push({
+        key: `${l.offerId}-${i}`,
+        name: l.name,
+        qty: 1,
+        amount: l.unitPrice + mine.reduce((s, a) => s + a.unitPrice, 0),
+        details: mine.map((a) => ({ text: `＋ ${a.name}`, extra: a.unitPrice })),
+      });
+    }
   }
-  const saved = individual !== null ? individual - plan.total : 0;
-  const label = (id: string, qty: number) => `${itemName.get(id) ?? id}${qty > 1 ? ` ×${qty}` : ""}`;
 
+  for (const l of order.lines) {
+    if (l.kind === "sharebox" || l.kind === "sharebox_addon") continue;
+    const target =
+      l.kind === "meal" ? meals : l.kind === "coupon" ? coupons : l.kind === "app_coupon" ? appCoupons : singles;
+    l.units.forEach((u, i) =>
+      target.push({
+        key: `${l.offerId}-${i}`,
+        name: l.name,
+        qty: u.qty,
+        amount: unitAmount(l, u),
+        details: unitDetails(u),
+      }),
+    );
+  }
+
+  return [
+    { title: "分享盒", rows: boxes },
+    { title: "套餐", rows: meals },
+    { title: "單點", rows: singles },
+    { title: "甜心卡", rows: coupons },
+    { title: "App 優惠券", rows: appCoupons },
+  ].filter((s) => s.rows.length);
+}
+
+function OrderDetail({ plan, itemName }: { plan: Plan; itemName: Map<string, string> }) {
+  const label = (id: string, qty: number) => `${itemName.get(id) ?? id}${qty > 1 ? ` ×${qty}` : ""}`;
   return (
     <div className="space-y-3">
-      <section className="rounded-2xl bg-zinc-900 p-5 text-white">
-        <div className="text-sm text-zinc-300">最划算的點法</div>
-        <div className="mt-1 text-4xl font-bold tabular-nums">NT$ {plan.total}</div>
-        {individual !== null && (
-          <div className="mt-2 text-sm">
-            {saved > 0 ? (
-              <span className="text-amber-300">
-                比每個人各自點（NT$ {individual}）省 <b>NT$ {saved}</b>
-              </span>
-            ) : (
-              <span className="text-zinc-300">各自點就是最划算的（NT$ {individual}）</span>
-            )}
-          </div>
-        )}
-      </section>
-
       {plan.orders.map((o, i) => (
         <section key={i} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
-          <h3 className="mb-2 font-semibold">{plan.orders.length > 1 ? `第 ${i + 1} 張單` : "這樣點"}</h3>
-          <ul className="space-y-2">
-            {o.lines.map((l) => (
-              <li key={l.offerId} className="text-sm">
-                <div className="flex justify-between gap-3">
-                  <span className="font-medium text-zinc-900">
-                    {l.name} <span className="text-zinc-500">×{l.qty}</span>
-                  </span>
-                  <span className="tabular-nums text-zinc-700">{l.unitPrice * l.qty}</span>
-                </div>
-                {l.choices.length > 0 && (
-                  <ul className="mt-0.5 space-y-0.5 pl-3 text-xs text-zinc-500">
-                    {l.choices
-                      .filter((c) => !(c.slot === "加價購" && c.label === "不需要"))
-                      .map((c, j) => (
-                        <li key={j} className="flex justify-between gap-3">
-                          <span>
-                            {c.slot}：{c.label}
-                            {l.qty > 1 || c.qty > 1 ? ` ×${c.qty}` : ""}
-                          </span>
-                          {c.extra > 0 && <span className="tabular-nums">+{c.extra * c.qty}</span>}
-                        </li>
-                      ))}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ul>
+          <h3 className="mb-1 font-semibold">{plan.orders.length > 1 ? `第 ${i + 1} 張單` : "這樣點"}</h3>
+          {buildSections(o).map((sec) => (
+            <div key={sec.title} className="mt-3">
+              <h4 className="mb-1.5 text-xs font-medium tracking-wide text-amber-700">{sec.title}</h4>
+              <ul className="space-y-2.5">
+                {sec.rows.map((r) => (
+                  <li key={r.key} className="text-sm">
+                    <div className="flex justify-between gap-3">
+                      <span className="font-medium text-zinc-900">
+                        {r.name}
+                        {r.qty > 1 && <span className="text-zinc-500"> ×{r.qty}</span>}
+                      </span>
+                      <span className="tabular-nums text-zinc-700">{r.amount || "免費"}</span>
+                    </div>
+                    {r.details.length > 0 && (
+                      <ul className="mt-0.5 space-y-0.5 pl-3 text-xs text-zinc-500">
+                        {r.details.map((d, j) => (
+                          <li key={j} className="flex justify-between gap-3">
+                            <span>{d.text}</span>
+                            {d.extra ? <span className="tabular-nums">+{d.extra}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
           <div className="mt-3 flex justify-between border-t border-zinc-100 pt-2 text-sm font-semibold">
             <span>小計</span>
             <span className="tabular-nums">NT$ {o.total}</span>
           </div>
         </section>
       ))}
+      {plan.surplus.length > 0 && (
+        <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+          會多拿到（附在套餐、分享盒或優惠裡）：{plan.surplus.map((i) => label(i.itemId, i.qty)).join("、")}
+        </p>
+      )}
+    </div>
+  );
+}
 
-      <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
-        <h3 className="mb-2 font-semibold">拿到餐後這樣分</h3>
-        <ul className="space-y-1.5 text-sm">
-          {plan.allocations.map((a) => (
-            <li key={a.personId}>
-              <span className="font-medium">{a.personName}</span>
-              <span className="text-zinc-600">：{a.items.map((i) => label(i.itemId, i.qty)).join("、")}</span>
-            </li>
-          ))}
-        </ul>
-        {plan.surplus.length > 0 && (
-          <p className="mt-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
-            多出來的（附在套餐或分享盒裡，大家分著吃）：
-            {plan.surplus.map((i) => label(i.itemId, i.qty)).join("、")}
-          </p>
-        )}
-      </section>
+export function PlanView({ results, itemName }: { results: ScenarioResults; itemName: Map<string, string> }) {
+  const [picked, setPicked] = useState<ScenarioId | null>(null);
+
+  if (results.all.status !== "optimal") {
+    return <div className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{results.all.message}</div>;
+  }
+  const total = (id: ScenarioId) => {
+    const p = results[id];
+    return p?.status === "optimal" ? p.total : undefined;
+  };
+  const singles = total("singles");
+  const done = SCENARIOS.every((s) => results[s.id]);
+  // 預設展開最省的；同價時選較簡單的方案（三種都算完才決定，之前先看「全部使用」）
+  const best = done
+    ? SCENARIOS.filter((s) => total(s.id) !== undefined).reduce((a, b) => (total(b.id)! < total(a.id)! ? b : a)).id
+    : "all";
+  const selected = picked ?? best;
+  const selectedPlan = results[selected];
+  const info = SCENARIOS.find((s) => s.id === selected)!;
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-3 gap-2">
+        {SCENARIOS.map((s) => {
+          const plan = results[s.id];
+          const t = total(s.id);
+          const active = s.id === selected;
+          let note: string;
+          if (!plan) note = "計算中…";
+          else if (t === undefined) note = "無法組出";
+          else if (s.id === "singles") note = "比較基準";
+          else if (singles === undefined) note = "　";
+          else note = singles - t > 0 ? `省 NT$ ${singles - t}` : "同價";
+          const saving = note.startsWith("省");
+          return (
+            <button
+              key={s.id}
+              onClick={() => plan && setPicked(s.id)}
+              disabled={!plan}
+              className={`rounded-2xl p-3 text-left ring-1 transition ${
+                active ? "bg-zinc-900 text-white ring-zinc-900" : "bg-white text-zinc-900 ring-zinc-200 hover:ring-amber-400"
+              }`}
+            >
+              <div className={`text-xs ${active ? "text-zinc-300" : "text-zinc-500"}`}>{s.label}</div>
+              <div className="mt-0.5 text-xl font-bold tabular-nums">{t !== undefined ? `$${t}` : "—"}</div>
+              <div className={`mt-0.5 text-xs ${saving ? (active ? "text-amber-300" : "text-amber-700") : "text-zinc-400"}`}>
+                {note}
+              </div>
+              {done && s.id === best && (
+                <div className={`mt-1 text-[11px] font-medium ${active ? "text-amber-300" : "text-amber-700"}`}>最划算</div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-zinc-500">
+        {info.label}：{info.hint}。點上面的方案看其他點法。
+      </p>
+      {selectedPlan?.status === "optimal" ? (
+        <OrderDetail plan={selectedPlan} itemName={itemName} />
+      ) : (
+        selectedPlan && <div className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{selectedPlan.message}</div>
+      )}
     </div>
   );
 }
