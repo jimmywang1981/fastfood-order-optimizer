@@ -3,7 +3,15 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalogCoupons, withCoupons } from "@/data/coupons";
-import { BUDGET_LIMITS_TEXT, FOOD_GROUPS, budgetCaps, itemValues } from "@/data/item-values";
+import {
+  BUDGET_LIMITS_TEXT,
+  FOOD_GROUPS,
+  anyDrinkIds,
+  budgetCaps,
+  budgetCategories,
+  itemValues,
+  mainIds,
+} from "@/data/item-values";
 import { deliveryMenu } from "@/data/menu-delivery";
 import { instoreMenu as menu } from "@/data/menu-instore";
 import { loadSolver, solveOrder } from "@/engine/solve";
@@ -74,20 +82,23 @@ const MODES: { id: Mode; label: string; who: string; hint: string }[] = [
 interface BudgetState {
   limit: number;
   people: number;
-  /** 勾選的類別（FOOD_GROUPS 的 id）：每人一份，挑最划算的；沒勾的類別不會出現 */
-  want: string[];
+  /** 每人一定要有一份主餐（漢堡或沙拉） */
+  needMain: boolean;
+  /** 每人一定要有一杯飲料 */
+  needDrink: boolean;
+  /** 勾選「不要」的品項 */
+  exclude: string[];
 }
-const defaultBudget: BudgetState = { limit: 150, people: 1, want: ["burger", "fried", "drink"] };
+const defaultBudget: BudgetState = { limit: 150, people: 1, needMain: true, needDrink: true, exclude: [] };
 
-/** 舊版存的是 pick（各類選擇）或「一定要主餐／飲料」兩個勾選 */
-function restoreBudget(
-  saved: Partial<BudgetState> & { pick?: Record<string, string>; needMain?: boolean; needDrink?: boolean },
-): BudgetState {
-  const valid = (ids: string[]) => ids.filter((id) => FOOD_GROUPS.some((g) => g.id === id));
-  let want = defaultBudget.want;
-  if (Array.isArray(saved.want)) want = valid(saved.want);
-  else if (saved.pick) want = valid(Object.keys(saved.pick).filter((k) => saved.pick![k] !== "none"));
-  return { limit: saved.limit ?? defaultBudget.limit, people: saved.people ?? 1, want };
+function restoreBudget(saved: Partial<BudgetState>): BudgetState {
+  return {
+    limit: saved.limit ?? defaultBudget.limit,
+    people: saved.people ?? 1,
+    needMain: saved.needMain ?? true,
+    needDrink: saved.needDrink ?? true,
+    exclude: Array.isArray(saved.exclude) ? saved.exclude.filter((x) => typeof x === "string") : [],
+  };
 }
 const BUDGET_PRESETS = [100, 150, 200, 300, 500];
 
@@ -372,7 +383,8 @@ export default function OrderApp() {
             id: "all",
             name: "全部",
             wants: [
-              ...FOOD_GROUPS.filter((g) => budget.want.includes(g.id)).map((g) => ({ acceptable: g.anyIds, qty: n })),
+              ...(budget.needMain ? [{ acceptable: mainIds.filter((id) => !budget.exclude.includes(id)), qty: n }] : []),
+              ...(budget.needDrink ? [{ acceptable: anyDrinkIds.filter((id) => !budget.exclude.includes(id)), qty: n }] : []),
             ],
           },
         ],
@@ -380,7 +392,7 @@ export default function OrderApp() {
         maxOrders: settings.maxOrders,
         ownedGroups: ownedGroupsOf(settings),
         budget: { limit: budget.limit, value: itemValues(channel) },
-        supplyCaps: budgetCaps(n, budget.want),
+        supplyCaps: budgetCaps(n, budget.exclude),
       });
       setBudgetPlan(plan);
       scrollToResult();
@@ -647,39 +659,44 @@ export default function OrderApp() {
               <span>幾個人吃</span>
               <QtyControl qty={budget.people} removable={false} min={1} max={10} onChange={(q) => changeBudget({ people: q })} />
             </div>
-            <h3 className="mt-4 text-sm font-medium text-zinc-800">要吃哪些？</h3>
-            <p className="text-xs text-zinc-400">勾選的類別每人一份，吃什麼交給計算挑；沒勾的不會出現。</p>
+            <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-amber-500"
+                checked={budget.needMain}
+                onChange={(e) => changeBudget({ needMain: e.target.checked })}
+              />
+              每人一定要有一份主餐（漢堡或沙拉）
+            </label>
+            <label className="mt-2 flex items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-amber-500"
+                checked={budget.needDrink}
+                onChange={(e) => changeBudget({ needDrink: e.target.checked })}
+              />
+              每人一定要有一杯飲料
+            </label>
+
+            <div className="mt-4 flex items-center justify-between">
+              <h3 className="text-sm font-medium text-zinc-800">不想吃的打勾</h3>
+              {budget.exclude.length > 0 && (
+                <button className="text-xs text-zinc-400 hover:text-red-500" onClick={() => changeBudget({ exclude: [] })}>
+                  清除（已排除 {budget.exclude.length} 項）
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-zinc-400">勾類別會整類都不要；也可以展開只勾某幾樣，例如只排除派、只要冰的飲料。</p>
             <div className="mt-2 divide-y divide-zinc-100">
-              {FOOD_GROUPS.map((g) => {
-                const checked = budget.want.includes(g.id);
-                const names = g.ids.filter((id) => available.has(id)).map((id) => itemName.get(id)!.replace("（塊）", ""));
-                return (
-                  <div key={g.id} className="py-2">
-                    <label className="flex items-center gap-2 text-sm text-zinc-800">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-amber-500"
-                        checked={checked}
-                        onChange={(e) =>
-                          changeBudget({
-                            want: e.target.checked
-                              ? FOOD_GROUPS.map((x) => x.id).filter((id) => id === g.id || budget.want.includes(id))
-                              : budget.want.filter((id) => id !== g.id),
-                          })
-                        }
-                      />
-                      {g.label}
-                      {g.id === "fried" && <span className="text-xs text-zinc-400">（一份薯條，有剩的錢再加雞塊、炸雞）</span>}
-                    </label>
-                    <details className="mt-0.5 pl-6 text-xs text-zinc-500">
-                      <summary className="cursor-pointer select-none text-zinc-400 hover:text-zinc-600">
-                        有哪些（{names.length} 項）
-                      </summary>
-                      <p className="mt-1 leading-relaxed">{names.join("、")}</p>
-                    </details>
-                  </div>
-                );
-              })}
+              {budgetCategories.map((c) => (
+                <ExcludeCategory
+                  key={c.name}
+                  name={c.name}
+                  ids={c.ids.filter((id) => available.has(id))}
+                  exclude={budget.exclude}
+                  onChange={(exclude) => changeBudget({ exclude })}
+                />
+              ))}
             </div>
             <p className="mt-3 text-xs text-zinc-400">
               在預算內挑出「單點原價加起來最高」的組合，也就是同樣的錢拿到最多東西。為了不要點出五杯可樂，{BUDGET_LIMITS_TEXT}。
@@ -751,6 +768,68 @@ export default function OrderApp() {
           selected={selectedMap}
           onClose={closePicker}
         />
+      )}
+    </div>
+  );
+}
+
+/** 預算模式一個類別的「不要」勾選：勾類別等於整類都勾，展開可以逐項勾 */
+function ExcludeCategory({
+  name,
+  ids,
+  exclude,
+  onChange,
+}: {
+  name: string;
+  ids: string[];
+  exclude: string[];
+  onChange: (exclude: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const off = ids.filter((id) => exclude.includes(id)).length;
+  const all = ids.length > 0 && off === ids.length;
+  if (!ids.length) return null;
+  const label = (id: string) => itemName.get(id)!.replace("（塊）", "");
+  return (
+    <div className="py-1.5">
+      <div className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          aria-label={`${name}全部不要`}
+          className="h-4 w-4 accent-zinc-600"
+          checked={all}
+          ref={(el) => {
+            if (el) el.indeterminate = off > 0 && !all;
+          }}
+          onChange={(e) =>
+            onChange(e.target.checked ? [...new Set([...exclude, ...ids])] : exclude.filter((id) => !ids.includes(id)))
+          }
+        />
+        <button className="flex flex-1 items-center justify-between text-left" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <span className={all ? "text-zinc-400 line-through" : "text-zinc-800"}>{name}</span>
+          <span className="text-xs text-zinc-400">
+            {off > 0 && !all ? `不要 ${off} 項・` : ""}
+            {ids.length} 項 {open ? "▴" : "▾"}
+          </span>
+        </button>
+      </div>
+      {open && (
+        <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 pb-1 pl-6 sm:grid-cols-3">
+          {ids.map((id) => {
+            const checked = exclude.includes(id);
+            return (
+              <label key={id} className="flex items-center gap-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-zinc-600"
+                  checked={checked}
+                  onChange={(e) => onChange(e.target.checked ? [...exclude, id] : exclude.filter((x) => x !== id))}
+                />
+                <span className={checked ? "text-zinc-400 line-through" : "text-zinc-700"}>{label(id)}</span>
+              </label>
+            );
+          })}
+        </div>
       )}
     </div>
   );

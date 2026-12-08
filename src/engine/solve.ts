@@ -351,7 +351,7 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
     if (sol.Status === "Time limit reached") return empty("error", "計算超時，請減少品項或拆單張數後再試");
     return empty(
       "infeasible",
-      req.budget ? "預算不夠，滿足不了勾選的條件" : "目前的菜單與限制下，無法滿足所有人的需求",
+      req.budget ? "預算不夠，或排除了太多品項，湊不出符合條件的組合" : "目前的菜單與限制下，無法滿足所有人的需求",
     );
   }
   const val = (name: string) => Math.round(primal(sol.Columns[name]) ?? 0);

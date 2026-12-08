@@ -55,25 +55,28 @@ const dessertIds = cat("甜點");
 const chickenIds = cat("雞塊・雞腿・雞翅（以塊計）");
 
 /** 每人份量上限，顯示在預算模式說明裡 */
-export const BUDGET_LIMITS_TEXT = "每類每人最多 1 份（炸物可以再加雞塊 6 塊或炸雞 2 塊）";
+export const BUDGET_LIMITS_TEXT =
+  "每人最多 1 個漢堡、1 份沙拉、1 杯飲料、1 份甜點、2 份配餐（同一種只算 1 份），雞塊 6 塊或炸雞 2 塊";
+
+/** 預算模式列出的類別（周邊不算吃的，不列） */
+export const budgetCategories = itemCategories.filter((c) => c.name !== "周邊");
 
 /**
- * 預算模式的份量上限：只會出現勾選的類別，每類每人最多 1 份；
- * 炸物是 1 份薯條，另外最多 6 塊雞塊或 2 塊炸雞。
- * 避免「五杯可樂」或「大中小薯各一」這種點法。
+ * 預算模式的份量上限：避免「五杯可樂」或「大中小薯各一」這種點法；
+ * exclude 是使用者勾選「不要」的品項，上限 0。
  */
-export function budgetCaps(people: number, want: string[]): NonNullable<OrderRequest["supplyCaps"]> {
+export function budgetCaps(people: number, exclude: string[] = []): NonNullable<OrderRequest["supplyCaps"]> {
   const n = Math.max(1, people);
-  const on = (groupId: string) => want.includes(groupId);
-  const grouped = new Set(FOOD_GROUPS.flatMap((g) => g.ids));
   return [
-    ...FOOD_GROUPS.filter((g) => g.id !== "fried").map((g) => ({ items: g.ids, max: on(g.id) ? n : 0 })),
-    { items: ["fries_s", "fries_m", "fries_l"], max: on("fried") ? n : 0 },
+    { items: cat("漢堡"), max: n },
+    { items: mainIds.filter((id) => !cat("漢堡").includes(id)), max: n },
+    { items: anyDrinkIds, max: n },
+    { items: dessertIds, max: n },
+    { items: sideIds, max: 2 * n },
     // 雞塊 1 塊算 1、麥脆雞／雞翅 1 塊算 3：每人 6 塊雞塊或 2 塊炸雞
-    { items: chickenIds, max: on("fried") ? 6 * n : 0, weight: { crispy_orig: 3, crispy_spicy: 3, wing: 3 } },
-    // 不屬於這五類的配餐（玉米湯、水果袋…）不列入
-    { items: sideIds.filter((id) => !grouped.has(id)), max: 0 },
+    { items: chickenIds, max: 6 * n, weight: { crispy_orig: 3, crispy_spicy: 3, wing: 3 } },
     ...itemFamilies.filter((f) => f.length > 1 || !chickenIds.includes(f[0])).map((f) => ({ items: f, max: n })),
+    ...(exclude.length ? [{ items: exclude, max: 0 }] : []),
   ];
 }
 
