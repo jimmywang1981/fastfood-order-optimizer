@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import { UMAMI_DOMAINS, UMAMI_WEBSITE_ID } from "@/lib/analytics";
 import { themeInitScript } from "@/lib/theme";
+import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col">
         {children}
+        <ServiceWorkerRegister />
         {UMAMI_WEBSITE_ID && (
           <Script
             src="https://cloud.umami.is/script.js"
