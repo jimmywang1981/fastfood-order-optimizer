@@ -535,7 +535,10 @@ export default function OrderApp() {
     <div className="mx-auto w-full max-w-xl px-4 pb-32 pt-6">
       <header className="mb-4">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-zinc-900">麥當勞點餐小工具</h1>
+          <h1 className="flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-zinc-900">速算堡</span>
+            <span className="text-sm font-medium text-zinc-500">麥當勞點餐省錢計算</span>
+          </h1>
           <ThemeToggle />
         </div>
         <p className="mt-1 text-sm text-zinc-500">

@@ -16,7 +16,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "麥當勞點餐小工具",
+  title: "速算堡｜麥當勞點餐省錢計算（非官方）",
+  applicationName: "速算堡",
+  appleWebApp: { title: "速算堡" },
   description: "選好想吃的，算出最划算的麥當勞點餐方式；也能用預算配餐（非官方工具）",
 };
 
