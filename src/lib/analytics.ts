@@ -5,7 +5,7 @@
  * - 只在正式網域收集（data-domains），本機開發與 Vercel 預覽網址不會送出資料。
  * - Umami 免費方案每月 10 萬次，每個事件屬性也算一次，所以屬性盡量少。
  */
-export const UMAMI_WEBSITE_ID = "";
+export const UMAMI_WEBSITE_ID = "4dd71d0e-aa94-4414-bb93-20c245bb8f8a";
 export const UMAMI_DOMAINS = "orderopt.vercel.app";
 
 type EventData = Record<string, string | number | boolean>;
