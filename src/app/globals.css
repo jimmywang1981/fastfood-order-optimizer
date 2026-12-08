@@ -76,3 +76,8 @@ body {
 }
 
 /* 觸控裝置的輸入框字級與 iOS 動態字體設定在 src/lib/textSize.ts（inline <style>，避開 CSS 編譯器） */
+
+/* 永遠保留捲軸的位置：切換模式時頁面長短不同，捲軸出現／消失會讓整個版面左右偏移 */
+html {
+  scrollbar-gutter: stable;
+}
