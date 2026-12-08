@@ -21,6 +21,7 @@ import { type CouponState, CouponSection, customDef, emptyCoupons, formReady, to
 import { ItemPicker, defaultQty, itemOrder } from "./ItemPicker";
 import { type ScenarioId, type ScenarioResults, OrderDetail, PlanView, TimeoutNote } from "./PlanView";
 import { QtyControl } from "./QtyControl";
+import { ThemeToggle } from "./ThemeToggle";
 
 /** 整張訂單要的東西：品項與數量，加上各分類「都可以」幾份（分類 id → 份數，例如飲料都可以 2 杯） */
 interface Wants {
@@ -425,7 +426,7 @@ export default function OrderApp() {
           role="radio"
           aria-checked={channel === id}
           className={`rounded-full px-3 py-1 font-medium ${
-            channel === id ? "bg-amber-400 text-zinc-900" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+            channel === id ? "bg-amber-400 text-black" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
           }`}
           onClick={() => changeSettings({ channel: id })}
         >
@@ -533,7 +534,10 @@ export default function OrderApp() {
   return (
     <div className="mx-auto w-full max-w-xl px-4 pb-32 pt-6">
       <header className="mb-4">
-        <h1 className="text-2xl font-bold text-zinc-900">麥當勞點餐小工具</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-zinc-900">麥當勞點餐小工具</h1>
+          <ThemeToggle />
+        </div>
         <p className="mt-1 text-sm text-zinc-500">
           非官方工具，價格以官方 App 為準（資料更新：{menu.updatedAt}）。
           <Link href="/tips" className="ml-1 whitespace-nowrap font-medium text-amber-700 hover:underline">
@@ -763,7 +767,7 @@ export default function OrderApp() {
 
       <div className="fixed inset-x-0 bottom-0 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur">
         <button
-          className="mx-auto flex w-full max-w-xl items-center justify-center gap-2 rounded-xl bg-amber-400 py-3 text-base font-bold text-zinc-900 disabled:opacity-40"
+          className="mx-auto flex w-full max-w-xl items-center justify-center gap-2 rounded-xl bg-amber-400 py-3 text-base font-bold text-black disabled:opacity-40"
           disabled={busy || (mode === "budget" ? budget.limit <= 0 : !hasWants)}
           aria-busy={busy}
           onClick={mode === "full" ? calculate : mode === "quick" ? calculateQuick : calculateBudget}
@@ -876,7 +880,7 @@ function QuickResultView({ result, onFull }: { result: QuickResult; onFull: () =
   return (
     <div className="space-y-3">
       {all.message && <TimeoutNote text={all.message} />}
-      <div className="flex items-end justify-between rounded-2xl bg-zinc-900 p-4 text-white">
+      <div className="flex items-end justify-between palette-light rounded-2xl bg-zinc-900 p-4 text-white">
         <div>
           <div className="text-xs text-zinc-300">最划算的點法</div>
           <div className="text-3xl font-bold tabular-nums">NT$ {all.total}</div>
@@ -918,7 +922,7 @@ function BudgetResultView({ plan, limit, channel }: { plan: Plan; limit: number;
   return (
     <div className="space-y-3">
       {plan.message && <TimeoutNote text={plan.message} />}
-      <div className="rounded-2xl bg-zinc-900 p-4 text-white">
+      <div className="palette-light rounded-2xl bg-zinc-900 p-4 text-white">
         <div className="flex items-end justify-between">
           <div>
             <div className="text-xs text-zinc-300">要花</div>

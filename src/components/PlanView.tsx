@@ -192,16 +192,18 @@ export function PlanView({ results, itemName }: { results: ScenarioResults; item
               onClick={() => plan && setPicked(s.id)}
               disabled={!plan}
               className={`rounded-2xl p-3 text-left ring-1 transition ${
-                active ? "bg-zinc-900 text-white ring-zinc-900" : "bg-white text-zinc-900 ring-zinc-200 hover:ring-amber-400"
+                active
+                  ? "bg-zinc-900 text-white ring-zinc-900 dark:bg-amber-100 dark:text-zinc-900 dark:ring-amber-400"
+                  : "bg-white text-zinc-900 ring-zinc-200 hover:ring-amber-400"
               }`}
             >
-              <div className={`text-xs ${active ? "text-zinc-300" : "text-zinc-500"}`}>{s.label}</div>
+              <div className={`text-xs ${active ? "text-zinc-300 dark:text-zinc-500" : "text-zinc-500"}`}>{s.label}</div>
               <div className="mt-0.5 text-xl font-bold tabular-nums">{t !== undefined ? `$${t}` : "—"}</div>
-              <div className={`mt-0.5 text-xs ${saving ? (active ? "text-amber-300" : "text-amber-700") : "text-zinc-400"}`}>
+              <div className={`mt-0.5 text-xs ${saving ? (active ? "text-amber-300 dark:text-amber-700" : "text-amber-700") : "text-zinc-400"}`}>
                 {note}
               </div>
               {done && s.id === best && (
-                <div className={`mt-1 text-[11px] font-medium ${active ? "text-amber-300" : "text-amber-700"}`}>最划算</div>
+                <div className={`mt-1 text-[11px] font-medium ${active ? "text-amber-300 dark:text-amber-700" : "text-amber-700"}`}>最划算</div>
               )}
             </button>
           );

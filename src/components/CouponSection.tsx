@@ -449,7 +449,7 @@ function OfferPicker({
       >
         <div className="flex items-center gap-2 border-b border-zinc-100 p-4">
           <h2 className="flex-1 text-base font-semibold">選擇適用的{mealsToo ? "餐點" : "單點"}（已選 {selected.length}）</h2>
-          <button className="rounded-full bg-amber-400 px-4 py-1.5 text-sm font-semibold" onClick={onClose}>
+          <button className="rounded-full bg-amber-400 px-4 py-1.5 text-sm font-semibold text-black" onClick={onClose}>
             完成
           </button>
         </div>

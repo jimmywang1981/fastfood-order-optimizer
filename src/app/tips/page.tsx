@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import type { ReactNode } from "react";
 import { deliveryMenu } from "@/data/menu-delivery";
 import { instoreMenu } from "@/data/menu-instore";
@@ -128,15 +129,18 @@ export default function TipsPage() {
   return (
     <main className="min-h-screen bg-zinc-50">
       <div className="mx-auto w-full max-w-xl px-4 pb-16 pt-6">
-        <Link href="/" className="text-sm text-amber-700 hover:underline">
-          ← 回到計算
-        </Link>
+        <div className="flex items-center justify-between gap-3">
+          <Link href="/" className="text-sm text-amber-700 hover:underline">
+            ← 回到計算
+          </Link>
+          <ThemeToggle />
+        </div>
         <h1 className="mt-3 text-2xl font-bold text-zinc-900">自己點餐的省錢規則</h1>
         <p className="mt-1 text-sm text-zinc-500">
           依目前價格整理（資料更新：{instoreMenu.updatedAt}）。「省」都是跟分開單點相比。非官方整理，價格以官方 App 為準。
         </p>
 
-        <div className="mt-4 rounded-2xl bg-zinc-900 p-4 text-sm leading-relaxed text-white">
+        <div className="mt-4 palette-light rounded-2xl bg-zinc-900 p-4 text-sm leading-relaxed text-white">
           <div className="font-semibold text-amber-300">一句話版本</div>
           <p className="mt-1">
             <b>店內</b>：主餐＋薯條＋飲料點 ABC 餐；要雞塊點 DE 餐；一樣東西＋小杯飲料找 1+1；人多點分享盒加飲料買一送一。

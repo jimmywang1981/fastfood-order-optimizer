@@ -82,7 +82,7 @@ export function ItemPicker({
         <div className="flex shrink-0 items-center gap-2 border-b border-zinc-100 p-4">
           <h2 className="flex-1 text-base font-semibold">{title}</h2>
           {toggle && <span className="text-sm text-zinc-500">已選 {selected.size} 項</span>}
-          <button className="rounded-full bg-amber-400 px-4 py-1.5 text-sm font-semibold" onClick={onClose}>
+          <button className="rounded-full bg-amber-400 px-4 py-1.5 text-sm font-semibold text-black" onClick={onClose}>
             完成
           </button>
         </div>
