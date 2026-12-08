@@ -6,7 +6,7 @@ import { instoreMenu } from "@/data/menu-instore";
 import type { Channel, Menu } from "@/engine/types";
 
 export const metadata: Metadata = {
-  title: "自己點餐的省錢規則｜多人點餐省錢計算",
+  title: "自己點餐的省錢規則｜麥當勞點餐小工具",
   description: "依目前價格整理的速食點餐省錢規則：套餐、1+1、分享盒、甜心卡、外送怎麼點最划算（非官方整理）",
 };
 

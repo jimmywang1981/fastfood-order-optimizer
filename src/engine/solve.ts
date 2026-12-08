@@ -20,6 +20,7 @@ import type {
  *   a_i_d       品項 i 分給需求 d 幾份（需求屬於某個人）
  *
  * 目標：總金額最低；同價時偏好品項數較少、多餘較少的點法。
+ * 預算模式：總金額 ≤ 預算，目標改成拿到的品項價值最高（同價值時偏好便宜的）。
  */
 
 type HighsInstance = Awaited<ReturnType<typeof highsLoader>>;
@@ -120,9 +121,11 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
       demands.push({ personIdx, qty: w.qty, acceptable });
     }
   });
-  if (demands.length === 0) return empty("infeasible", "還沒有選任何餐點");
+  if (demands.length === 0 && !req.budget) return empty("infeasible", "還沒有選任何餐點");
 
   const objective: [number, string][] = [];
+  /** 實際要付的金額項（預算限制用） */
+  const cost: [number, string][] = [];
   const constraints: string[] = [];
   const bounds: string[] = [];
   const generals: string[] = [];
@@ -152,6 +155,7 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
     binaries.push(u);
     // 同價時偏好較少張單
     objective.push([chRule.feePerOrder + EPS_ORDER, u]);
+    if (chRule.feePerOrder) cost.push([chRule.feePerOrder, u]);
     if (k > 0) addRow([[1, `u_${k - 1}`], [-1, u]], ">=", 0); // 打破對稱
 
     const subtotal: [number, string][] = [];
@@ -167,10 +171,13 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
       generals.push(n);
       objective.push([price + EPS_LINE, n]);
       subtotal.push([price, n]);
+      cost.push([price, n]);
       const mine = new Set<string>([n]);
       ownSpend.set(oi, mine);
       if (o.notCountedForMinSpend) notCounted.add(n);
-      const bigM = o.maxPerOrder ?? 50;
+      // 預算模式：份數不可能超過「預算 ÷ 單價」，縮小上限能大幅加快求解
+      const byBudget = req.budget && price > 0 ? Math.floor(req.budget.limit / price) : Infinity;
+      const bigM = Math.min(o.maxPerOrder ?? 50, byBudget);
       bounds.push(`0 <= ${n} <= ${bigM}`);
       addRow([[1, n], [-bigM, u]], "<=", 0);
       for (const g of groupsOf(o)) {
@@ -188,6 +195,7 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
           if (opt.extra) {
             objective.push([opt.extra, s]);
             subtotal.push([opt.extra, s]);
+            cost.push([opt.extra, s]);
             mine.add(s);
             if (o.notCountedForMinSpend) notCounted.add(s);
           }
@@ -288,9 +296,33 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
     if (alloc.length) addRow([...alloc, ...sup.map(([c, v]) => [-c, v] as [number, string])], "<=", 0);
   }
 
+  // 數量上限（預算模式避免「五杯可樂」這種點法）
+  for (const cap of req.supplyCaps ?? []) {
+    const terms: [number, string][] = [];
+    for (const itemId of cap.items) {
+      const w = cap.weight?.[itemId] ?? 1;
+      for (const [c, v] of supply.get(itemId) ?? []) terms.push([c * w, v]);
+    }
+    if (terms.length) addRow(terms, "<=", cap.max);
+  }
+
+  // 預算模式：花費 ≤ 預算；目標 = −品項價值 + 很小的金額權重（同價值時選便宜的）
+  let finalObjective = objective;
+  if (req.budget) {
+    addRow(cost, "<=", req.budget.limit);
+    const terms = new Map<string, number>();
+    const add = (v: string, c: number) => terms.set(v, (terms.get(v) ?? 0) + c);
+    for (const [c, v] of objective) add(v, c * 0.001);
+    for (const [itemId, sup] of supply) {
+      const value = req.budget.value[itemId] ?? 0;
+      if (value) for (const [c, v] of sup) add(v, -value * c);
+    }
+    finalObjective = [...terms].map(([v, c]) => [Math.round(c * 1e6) / 1e6, v]);
+  }
+
   const lp = [
     "Minimize",
-    ` obj: ${expr(objective)}`,
+    ` obj: ${expr(finalObjective)}`,
     "Subject To",
     ...constraints.map((c) => ` ${c}`),
     "Bounds",
@@ -306,14 +338,23 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
   const highs = await loadSolver();
   let sol;
   try {
-    sol = highs.solve(lp, { time_limit: 10 });
+    // 預算模式關掉 presolve：實測 presolve 會花掉好幾秒，關掉後同樣的最佳解只要零點幾秒
+    sol = highs.solve(lp, { time_limit: 10, ...(req.budget ? { presolve: "off" } : {}) });
   } catch (e) {
     return empty("error", `求解失敗：${(e as Error).message}`);
   }
-  if (sol.Status !== "Optimal") {
-    return empty("infeasible", "目前的菜單與限制下，無法滿足所有人的需求");
+  // 超時但已經找到可行解時，先用目前最好的
+  const primal = (c: unknown) => (c as { Primal?: number } | undefined)?.Primal;
+  const timedOut =
+    sol.Status === "Time limit reached" && Object.values(sol.Columns ?? {}).some((c) => typeof primal(c) === "number");
+  if (sol.Status !== "Optimal" && !timedOut) {
+    if (sol.Status === "Time limit reached") return empty("error", "計算超時，請減少品項或拆單張數後再試");
+    return empty(
+      "infeasible",
+      req.budget ? "預算不夠，滿足不了勾選的條件" : "目前的菜單與限制下，無法滿足所有人的需求",
+    );
   }
-  const val = (name: string) => Math.round(sol.Columns[name]?.Primal ?? 0);
+  const val = (name: string) => Math.round(primal(sol.Columns[name]) ?? 0);
 
   // 整理訂單
   const orders: PlannedOrder[] = [];
@@ -392,6 +433,7 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
 
   return {
     status: "optimal",
+    ...(timedOut ? { message: "計算超時，以下是目前找到最划算的點法，可能還有更省的" } : {}),
     orders,
     total: orders.reduce((s, o) => s + o.total, 0),
     allocations,

@@ -81,7 +81,16 @@ function buildSections(order: PlannedOrder) {
   ].filter((s) => s.rows.length);
 }
 
-function OrderDetail({ plan, itemName }: { plan: Plan; itemName: Map<string, string> }) {
+export function OrderDetail({
+  plan,
+  itemName,
+  showSurplus = true,
+}: {
+  plan: Plan;
+  itemName: Map<string, string>;
+  /** 顯示「會多拿到」；預算模式整份都是要的，不用顯示 */
+  showSurplus?: boolean;
+}) {
   const label = (id: string, qty: number) => `${itemName.get(id) ?? id}${qty > 1 ? ` ×${qty}` : ""}`;
   return (
     <div className="space-y-3">
@@ -128,13 +137,18 @@ function OrderDetail({ plan, itemName }: { plan: Plan; itemName: Map<string, str
           </div>
         </section>
       ))}
-      {plan.surplus.length > 0 && (
+      {showSurplus && plan.surplus.length > 0 && (
         <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
           會多拿到（附在套餐、分享盒或優惠裡）：{plan.surplus.map((i) => label(i.itemId, i.qty)).join("、")}
         </p>
       )}
     </div>
   );
+}
+
+/** 計算超時等提醒 */
+export function TimeoutNote({ text }: { text: string }) {
+  return <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{text}</p>;
 }
 
 export function PlanView({ results, itemName }: { results: ScenarioResults; itemName: Map<string, string> }) {
@@ -159,6 +173,7 @@ export function PlanView({ results, itemName }: { results: ScenarioResults; item
 
   return (
     <div className="space-y-3">
+      {results.all.message && <TimeoutNote text={results.all.message} />}
       <div className="grid grid-cols-3 gap-2">
         {SCENARIOS.map((s) => {
           const plan = results[s.id];

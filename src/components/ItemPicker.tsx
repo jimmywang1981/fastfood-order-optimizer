@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { deliveryMenu } from "@/data/menu-delivery";
+import { unitPriceByChannel } from "@/data/item-values";
 import { instoreMenu as menu, itemCategories } from "@/data/menu-instore";
-import type { Channel, Menu } from "@/engine/types";
+import type { Channel } from "@/engine/types";
 
 const itemName = new Map(menu.items.map((i) => [i.id, i.name]));
 
@@ -21,28 +21,8 @@ export function itemOrder(channel: Channel): Map<string, number> {
   return order;
 }
 
-/**
- * 每個品項的單點單價（只含這一種品項的單點；雞塊等以「塊」計的取每塊最低價）。
- * 選單依此由貴到便宜排序，沒有單點的排最後。
- */
-function unitPrices(m: Menu, channel: Channel): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const o of m.offers) {
-    const p = o.price[channel];
-    if ((o.kind ?? "single") !== "single" || o.unavailable || p === undefined) continue;
-    if (o.items.length !== 1 || o.slots?.length) continue;
-    const { itemId, qty } = o.items[0];
-    const unit = p / qty;
-    if (!map.has(itemId) || unit < map.get(itemId)!) map.set(itemId, unit);
-  }
-  return map;
-}
-const pricesByChannel: Record<Channel, Map<string, number>> = {
-  instore: unitPrices(menu, "instore"),
-  delivery: unitPrices(deliveryMenu, "delivery"),
-};
 function sortByPrice(ids: string[], channel: Channel): string[] {
-  const price = (id: string) => pricesByChannel[channel].get(id) ?? -1;
+  const price = (id: string) => unitPriceByChannel[channel].get(id) ?? -1;
   return [...ids].sort((a, b) => price(b) - price(a));
 }
 

@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { catalogCoupons, withCoupons } from "@/data/coupons";
+import { BUDGET_LIMITS_TEXT, budgetCaps, itemValues, mainIds } from "@/data/item-values";
 import { deliveryMenu } from "@/data/menu-delivery";
 import { anyDrinkIds, instoreMenu as menu } from "@/data/menu-instore";
 import { loadSolver, solveOrder } from "@/engine/solve";
 import type { Channel, Menu, OrderRequest, Plan } from "@/engine/types";
 import { type CouponState, CouponSection, customDef, emptyCoupons, formReady, todayTW } from "./CouponSection";
 import { ItemPicker, defaultQty, itemOrder } from "./ItemPicker";
-import { type ScenarioId, type ScenarioResults, PlanView } from "./PlanView";
+import { type ScenarioId, type ScenarioResults, OrderDetail, PlanView, TimeoutNote } from "./PlanView";
+import { QtyControl } from "./QtyControl";
 
 /** 整張訂單要的東西：品項與數量，加上「飲料都可以」幾杯 */
 interface Wants {
@@ -27,6 +29,49 @@ interface Settings {
 
 const defaultSettings: Settings = { channel: "instore", allowSplit: false, maxOrders: 2, sweetheart: false };
 const emptyWants: Wants = { items: [], anyDrink: 0 };
+
+/** 快速：選幾樣就自動算；預算：給錢算最多東西；完整：三種方案比較 */
+type Mode = "quick" | "budget" | "full";
+const MODES: { id: Mode; label: string; who: string; hint: string }[] = [
+  {
+    id: "quick",
+    label: "快速",
+    who: "1～2 人",
+    hint: "點幾下想吃的，馬上算出最省的點法。",
+  },
+  {
+    id: "budget",
+    label: "預算",
+    who: "不知道吃什麼",
+    hint: "說好預算和人數，幫你配出同樣的錢拿到最多東西。",
+  },
+  {
+    id: "full",
+    label: "完整",
+    who: "3 人以上",
+    hint: "比較全部單點、只用套餐、全部使用三種點法，也能拆成多張單結帳。",
+  },
+];
+
+interface BudgetState {
+  limit: number;
+  people: number;
+  needMain: boolean;
+  needDrink: boolean;
+}
+const defaultBudget: BudgetState = { limit: 150, people: 1, needMain: true, needDrink: true };
+const BUDGET_PRESETS = [100, 150, 200, 300, 500];
+
+/** 快速模式的熱門品項 */
+const POPULAR = [
+  "bigmac", "mcchicken", "spicy_chicken", "double_cheese", "filet", "smoky_crispy",
+  "nugget", "crispy_orig", "fries_m", "fries_l", "corn_soup_s", "pie_apple", "cone", "coke_m",
+];
+
+interface QuickResult {
+  all: Plan;
+  singles?: Plan;
+}
 
 const STORAGE_KEY = "order-optimizer:v1";
 const itemName = new Map(menu.items.map((i) => [i.id, i.name]));
@@ -47,6 +92,50 @@ const availableByChannel: Record<Channel, Set<string>> = {
   delivery: availableItems(deliveryMenu, "delivery"),
 };
 
+const ownedGroupsOf = (s: Settings) => ({ sweetheart: s.sweetheart && s.channel === "instore" ? 1 : 0 });
+
+/** 加上使用者勾選的 App 優惠券後的菜單 */
+function fullMenuOf(settings: Settings, coupons: CouponState): Menu {
+  const today = todayTW();
+  return withCoupons(
+    menus[settings.channel],
+    [
+      ...catalogCoupons(menu)
+        .filter((d) => (coupons.catalog[d.id] ?? 0) > 0 && (!d.expires || d.expires >= today))
+        .map((def) => ({ def, count: coupons.catalog[def.id] })),
+      ...coupons.custom.filter((c) => c.enabled && formReady(c.form)).map((c) => ({ def: customDef(c), count: c.count })),
+    ],
+    settings.channel,
+  );
+}
+
+/** 品項清單 → 求解需求（目前通路買不到的不算） */
+function requestOf(wants: Wants, settings: Settings): OrderRequest {
+  const available = availableByChannel[settings.channel];
+  return {
+    channel: settings.channel,
+    period: "regular",
+    people: [
+      {
+        id: "all",
+        name: "全部",
+        wants: [
+          ...wants.items.filter((w) => available.has(w.itemId)).map((w) => ({ acceptable: [w.itemId], qty: w.qty })),
+          ...(wants.anyDrink > 0 ? [{ acceptable: anyDrinkIds, qty: wants.anyDrink }] : []),
+        ],
+      },
+    ],
+    allowSplit: settings.allowSplit,
+    maxOrders: settings.maxOrders,
+  };
+}
+
+const hasWantsOf = (wants: Wants, settings: Settings) =>
+  wants.items.some((w) => availableByChannel[settings.channel].has(w.itemId)) || wants.anyDrink > 0;
+
+/** 讓畫面先畫出來再開始求解（求解會占住主執行緒）：等下一個畫面，再等畫完 */
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
 /** 舊版存的是每個人各自的清單，合併成一張 */
 function migrateDiners(diners: { wants: { itemId: string; qty: number }[]; anyDrink: boolean }[]): Wants {
   const items: Wants["items"] = [];
@@ -60,70 +149,20 @@ function migrateDiners(diners: { wants: { itemId: string; qty: number }[]; anyDr
   return { items, anyDrink: diners.filter((d) => d.anyDrink).length };
 }
 
-/** 數量步進器：數量是 1 時減號變成刪除；數字可以直接輸入 */
-function QtyControl({ qty, onChange }: { qty: number; onChange: (q: number) => void }) {
-  return (
-    <span className="flex items-center gap-1.5">
-      <button
-        aria-label={qty <= 1 ? "刪除" : "減少"}
-        className={`flex h-7 w-7 items-center justify-center rounded-full ${
-          qty <= 1 ? "bg-red-50 text-red-500 hover:bg-red-100" : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
-        }`}
-        onClick={() => onChange(qty - 1)}
-      >
-        {qty <= 1 ? (
-          <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
-          </svg>
-        ) : (
-          "−"
-        )}
-      </button>
-      {/* key=qty：外部數量改變時重設輸入框 */}
-      <QtyInput key={qty} qty={qty} onChange={onChange} />
-      <button
-        aria-label="增加"
-        className="h-7 w-7 rounded-full bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
-        onClick={() => onChange(qty + 1)}
-      >
-        +
-      </button>
-    </span>
-  );
-}
-
-function QtyInput({ qty, onChange }: { qty: number; onChange: (q: number) => void }) {
-  const [draft, setDraft] = useState(String(qty));
-  const commit = () => {
-    const n = Number.parseInt(draft, 10);
-    if (Number.isFinite(n) && n >= 0) onChange(Math.min(n, 999));
-    else setDraft(String(qty));
-  };
-  return (
-    <input
-      aria-label="數量"
-      inputMode="numeric"
-      className="w-9 rounded-md border border-transparent py-0.5 text-center tabular-nums hover:border-zinc-200 focus:border-amber-400 focus:outline-none"
-      value={draft}
-      onFocus={(e) => e.target.select()}
-      onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
-      }}
-    />
-  );
-}
-
 export default function OrderApp() {
   const [wants, setWants] = useState<Wants>(emptyWants);
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [coupons, setCoupons] = useState<CouponState>(emptyCoupons);
+  const [mode, setMode] = useState<Mode>("quick");
+  const [budget, setBudget] = useState<BudgetState>(defaultBudget);
+  const [moreSettings, setMoreSettings] = useState(false);
   const [picking, setPicking] = useState(false);
   /** 這次打開挑選視窗新加的品項；關閉後短暫亮起，提示可以調數量 */
   const [addedInPicker, setAddedInPicker] = useState<string[]>([]);
   const [highlight, setHighlight] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<ScenarioResults | null>(null);
+  const [quick, setQuick] = useState<QuickResult | null>(null);
+  const [budgetPlan, setBudgetPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -146,6 +185,8 @@ export default function OrderApp() {
         });
       }
       if (saved?.coupons?.catalog) setCoupons({ ...emptyCoupons, ...saved.coupons });
+      if (MODES.some((m) => m.id === saved?.mode)) setMode(saved.mode);
+      if (saved?.budget) setBudget({ ...defaultBudget, ...saved.budget });
     } catch {
       /* 壞掉的儲存資料直接忽略 */
     }
@@ -153,12 +194,23 @@ export default function OrderApp() {
     loadSolver({ locateFile: (f: string) => `/${f}` }).catch(() => {});
   }, []);
   useEffect(() => {
-    if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify({ wants, settings, coupons }));
-  }, [wants, settings, coupons, loaded]);
+    if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify({ wants, settings, coupons, mode, budget }));
+  }, [wants, settings, coupons, mode, budget, loaded]);
 
   const changeWants = (fn: (w: Wants) => Wants) => {
     setWants(fn);
     setResults(null);
+    setQuick(null);
+  };
+  const changeSettings = (patch: Partial<Settings>) => {
+    setSettings((s) => ({ ...s, ...patch }));
+    setResults(null);
+    setQuick(null);
+    setBudgetPlan(null);
+  };
+  const changeBudget = (patch: Partial<BudgetState>) => {
+    setBudget((b) => ({ ...b, ...patch }));
+    setBudgetPlan(null);
   };
   const addItem = (itemId: string) => {
     changeWants((w) =>
@@ -170,6 +222,11 @@ export default function OrderApp() {
     changeWants((w) => ({ ...w, items: w.items.filter((x) => x.itemId !== itemId) }));
     setAddedInPicker((a) => a.filter((x) => x !== itemId));
   };
+  const setQty = (itemId: string, qty: number) =>
+    changeWants((w) => ({
+      ...w,
+      items: qty <= 0 ? w.items.filter((x) => x.itemId !== itemId) : w.items.map((x) => (x.itemId === itemId ? { ...x, qty } : x)),
+    }));
   const openPicker = () => {
     setAddedInPicker([]);
     setPicking(true);
@@ -182,59 +239,39 @@ export default function OrderApp() {
       setTimeout(() => setHighlight((h) => (h === ids ? new Set() : h)), 1200);
     }
   };
-  const setQty = (itemId: string, qty: number) =>
-    changeWants((w) => ({
-      ...w,
-      items: qty <= 0 ? w.items.filter((x) => x.itemId !== itemId) : w.items.map((x) => (x.itemId === itemId ? { ...x, qty } : x)),
-    }));
 
   const channel = settings.channel;
-  const activeMenu = menus[channel];
   const available = availableByChannel[channel];
-  const missing = useMemo(() => wants.items.filter((w) => !available.has(w.itemId)), [wants, available]);
-  const hasWants = wants.items.length > missing.length || wants.anyDrink > 0;
+  const hasWants = hasWantsOf(wants, settings);
   // 清單照挑選選單的順序（類別、類別內由貴到便宜）
   const sortedItems = useMemo(() => {
     const order = itemOrder(channel);
     return [...wants.items].sort((a, b) => (order.get(a.itemId) ?? 1e9) - (order.get(b.itemId) ?? 1e9));
   }, [wants, channel]);
+  const selectedMap = new Map(wants.items.map((w) => [w.itemId, w.qty]));
+  // 計算全部完成、結果畫出來之後才捲動（計算中會占住主執行緒，太早捲會被打斷）
+  const scrollPending = useRef(false);
+  const scrollToResult = () => {
+    scrollPending.current = true;
+  };
+  useEffect(() => {
+    if (busy || !scrollPending.current) return;
+    scrollPending.current = false;
+    requestAnimationFrame(() => document.getElementById("result")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [busy, results, quick, budgetPlan]);
 
   async function calculate() {
     setBusy(true);
     try {
-      const base: OrderRequest = {
-        channel,
-        period: "regular",
-        people: [
-          {
-            id: "all",
-            name: "全部",
-            wants: [
-              ...wants.items.filter((w) => available.has(w.itemId)).map((w) => ({ acceptable: [w.itemId], qty: w.qty })),
-              ...(wants.anyDrink > 0 ? [{ acceptable: anyDrinkIds, qty: wants.anyDrink }] : []),
-            ],
-          },
-        ],
-        allowSplit: settings.allowSplit,
-        maxOrders: settings.maxOrders,
-      };
-      const today = todayTW();
-      const fullMenu = withCoupons(activeMenu, [
-        ...catalogCoupons(menu)
-          .filter((d) => (coupons.catalog[d.id] ?? 0) > 0 && (!d.expires || d.expires >= today))
-          .map((def) => ({ def, count: coupons.catalog[def.id] })),
-        ...coupons.custom.filter((c) => c.enabled && formReady(c.form)).map((c) => ({ def: customDef(c), count: c.count })),
-      ], channel);
-
+      await nextFrame(); // 先讓按鈕顯示「計算中」，求解會占住主執行緒
+      const base = requestOf(wants, settings);
       // 先算「全部使用」並顯示，另外兩種接著補上
-      const all = await solveOrder(fullMenu, {
-        ...base,
-        ownedGroups: { sweetheart: settings.sweetheart && channel === "instore" ? 1 : 0 },
-      });
+      const all = await solveOrder(fullMenuOf(settings, coupons), { ...base, ownedGroups: ownedGroupsOf(settings) });
       setResults({ all });
-      requestAnimationFrame(() => document.getElementById("result")?.scrollIntoView({ behavior: "smooth" }));
+      scrollToResult();
       if (all.status !== "optimal") return;
 
+      const activeMenu = menus[channel];
       const scenarios: [ScenarioId, () => Promise<Plan>][] = [
         // 只用套餐：單點＋套餐，不用分享盒、1+1、甜心卡、App 優惠券
         ["meals", () => solveOrder(activeMenu, { ...base, allowedKinds: ["single", "meal"], excludeTags: ["one_plus_one"] })],
@@ -242,7 +279,7 @@ export default function OrderApp() {
         ["singles", () => solveOrder(activeMenu, { ...base, allowedKinds: ["single"], exactItems: true })],
       ];
       for (const [id, run] of scenarios) {
-        await new Promise((r) => setTimeout(r, 0)); // 求解會占住主執行緒，先讓畫面更新
+        await nextFrame();
         const plan = await run();
         setResults((r) => (r ? { ...r, [id]: plan } : r));
       }
@@ -251,174 +288,390 @@ export default function OrderApp() {
     }
   }
 
+  async function calculateQuick() {
+    setBusy(true);
+    try {
+      await nextFrame();
+      const base = requestOf(wants, settings);
+      const all = await solveOrder(fullMenuOf(settings, coupons), { ...base, ownedGroups: ownedGroupsOf(settings) });
+      setQuick({ all });
+      scrollToResult();
+      if (all.status !== "optimal") return;
+      await nextFrame();
+      const singles = await solveOrder(menus[channel], { ...base, allowedKinds: ["single"], exactItems: true });
+      setQuick({ all, singles });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function calculateBudget() {
+    setBusy(true);
+    try {
+      await nextFrame();
+      const n = budget.people;
+      const plan = await solveOrder(fullMenuOf(settings, coupons), {
+        channel,
+        period: "regular",
+        people: [
+          {
+            id: "all",
+            name: "全部",
+            wants: [
+              ...(budget.needMain ? [{ acceptable: mainIds, qty: n }] : []),
+              ...(budget.needDrink ? [{ acceptable: anyDrinkIds, qty: n }] : []),
+            ],
+          },
+        ],
+        allowSplit: settings.allowSplit,
+        maxOrders: settings.maxOrders,
+        ownedGroups: ownedGroupsOf(settings),
+        budget: { limit: budget.limit, value: itemValues(channel) },
+        supplyCaps: budgetCaps(n),
+      });
+      setBudgetPlan(plan);
+      scrollToResult();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const channelRow = (
+    <div className="flex items-center gap-2 text-sm" role="radiogroup" aria-label="點餐方式">
+      {(
+        [
+          ["instore", "店內／手機點餐"],
+          ["delivery", "歡樂送外送"],
+        ] as [Channel, string][]
+      ).map(([id, label]) => (
+        <button
+          key={id}
+          role="radio"
+          aria-checked={channel === id}
+          className={`rounded-full px-3 py-1 font-medium ${
+            channel === id ? "bg-amber-400 text-zinc-900" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+          }`}
+          onClick={() => changeSettings({ channel: id })}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const couponCount =
+    Object.values(coupons.catalog).filter((n) => n > 0).length + coupons.custom.filter((c) => c.enabled).length;
+  const settingsSummary = [
+    settings.sweetheart && channel === "instore" ? "有甜心卡" : null,
+    couponCount ? `${couponCount} 張優惠券` : null,
+    settings.allowSplit ? `可拆 ${settings.maxOrders} 張單` : null,
+  ]
+    .filter(Boolean)
+    .join("・");
+
+  const settingsBody = (
+    <>
+      <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-amber-500"
+          checked={settings.allowSplit}
+          onChange={(e) => changeSettings({ allowSplit: e.target.checked })}
+        />
+        允許拆成多張單結帳
+        {settings.allowSplit && (
+          <select
+            className="ml-1 rounded-md border border-zinc-300 px-1 py-0.5"
+            value={settings.maxOrders}
+            onChange={(e) => changeSettings({ maxOrders: Number(e.target.value) })}
+          >
+            {[2, 3, 4].map((n) => (
+              <option key={n} value={n}>
+                最多 {n} 張
+              </option>
+            ))}
+          </select>
+        )}
+      </label>
+      <label className={`mt-3 flex items-center gap-2 text-sm ${channel === "delivery" ? "text-zinc-400" : "text-zinc-700"}`}>
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-amber-500"
+          disabled={channel === "delivery"}
+          checked={settings.sweetheart}
+          onChange={(e) => changeSettings({ sweetheart: e.target.checked })}
+        />
+        我有 2026 甜心卡（買 A 送 B）{channel === "delivery" && "：歡樂送不適用"}
+      </label>
+      {settings.sweetheart && channel === "instore" && (
+        <p className="mt-1 pl-6 text-xs text-zinc-400">
+          同一組 A＋B 每張單限用一次，不同組合可以同單；限單點，不能和 App 優惠券同單，不適用歡樂送。
+        </p>
+      )}
+      <CouponSection
+        channel={channel}
+        value={coupons}
+        onChange={(next) => {
+          setCoupons(next);
+          setResults(null);
+          setQuick(null);
+          setBudgetPlan(null);
+        }}
+      />
+    </>
+  );
+
+  const wantsList = hasWants || wants.items.length > 0 ? (
+    <ul className="mt-2 divide-y divide-zinc-100">
+      {sortedItems.map((w) => (
+        <li
+          key={w.itemId}
+          className={`-mx-2 flex items-center justify-between rounded-lg px-2 py-1.5 text-sm transition-colors duration-700 ${
+            highlight.has(w.itemId) ? "bg-amber-100" : "bg-transparent"
+          }`}
+        >
+          <span>
+            <span className={available.has(w.itemId) ? "text-zinc-800" : "text-zinc-400 line-through"}>
+              {itemName.get(w.itemId)}
+            </span>
+            {!available.has(w.itemId) && (
+              <span className="ml-1 text-xs text-red-500">（{channel === "delivery" ? "外送" : "店內"}沒有供應，不計算）</span>
+            )}
+          </span>
+          <QtyControl qty={w.qty} onChange={(q) => setQty(w.itemId, q)} />
+        </li>
+      ))}
+      {wants.anyDrink > 0 && (
+        <li className="-mx-2 flex items-center justify-between px-2 py-1.5 text-sm">
+          <span className="text-zinc-800">
+            飲料都可以 <span className="text-xs text-zinc-400">（挑最划算的）</span>
+          </span>
+          <QtyControl qty={wants.anyDrink} onChange={(q) => changeWants((w) => ({ ...w, anyDrink: Math.max(0, q) }))} />
+        </li>
+      )}
+    </ul>
+  ) : null;
+
+  const modeInfo = MODES.find((m) => m.id === mode)!;
+
   return (
     <div className="mx-auto w-full max-w-xl px-4 pb-32 pt-6">
-      <header className="mb-5">
-        <h1 className="text-2xl font-bold text-zinc-900">多人點餐省錢計算</h1>
+      <header className="mb-4">
+        <h1 className="text-2xl font-bold text-zinc-900">麥當勞點餐小工具</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          選好這次要點的東西和數量，算出最划算的點法。非官方工具，價格以官方 App 為準（資料更新：{menu.updatedAt}）。
+          非官方工具，價格以官方 App 為準（資料更新：{menu.updatedAt}）。
+          <Link href="/tips" className="ml-1 whitespace-nowrap font-medium text-amber-700 hover:underline">
+            想自己點？看省錢規則 →
+          </Link>
         </p>
-        <Link href="/tips" className="mt-1 inline-block text-sm font-medium text-amber-700 hover:underline">
-          想自己點？看省錢規則 →
-        </Link>
       </header>
 
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-zinc-200/70 p-1" role="tablist" aria-label="模式">
+        {MODES.map((m) => (
+          <button
+            key={m.id}
+            role="tab"
+            aria-selected={mode === m.id}
+            className={`rounded-lg py-1.5 ${
+              mode === m.id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600 hover:text-zinc-900"
+            }`}
+            onClick={() => setMode(m.id)}
+          >
+            <span className="block text-sm font-semibold">{m.label}</span>
+            <span className={`block text-[11px] ${mode === m.id ? "text-amber-700" : "text-zinc-500"}`}>{m.who}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mb-4 mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+        {modeInfo.hint}
+      </p>
+
       <section className="mb-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
-        <div className="flex items-center gap-2 text-sm" role="radiogroup" aria-label="點餐方式">
-          {(
-            [
-              ["instore", "店內／手機點餐"],
-              ["delivery", "歡樂送外送"],
-            ] as [Channel, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              role="radio"
-              aria-checked={channel === id}
-              className={`rounded-full px-3 py-1 font-medium ${
-                channel === id ? "bg-amber-400 text-zinc-900" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
-              }`}
-              onClick={() => {
-                setSettings((s) => ({ ...s, channel: id }));
-                setResults(null);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {channelRow}
         {channel === "delivery" && (
           <p className="mt-2 text-xs text-zinc-500">
             外送價和店內不同；每張單另收外送服務費 39 元、無最低消費（以結帳頁為準）。外送沒有 1+1、甜心卡、分享盒飲料買一送一。
           </p>
         )}
-        <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-amber-500"
-            checked={settings.allowSplit}
-            onChange={(e) => {
-              setSettings((s) => ({ ...s, allowSplit: e.target.checked }));
-              setResults(null);
-            }}
-          />
-          允許拆成多張單結帳
-          {settings.allowSplit && (
-            <select
-              className="ml-1 rounded-md border border-zinc-300 px-1 py-0.5"
-              value={settings.maxOrders}
-              onChange={(e) => {
-                setSettings((s) => ({ ...s, maxOrders: Number(e.target.value) }));
-                setResults(null);
-              }}
-            >
-              {[2, 3, 4].map((n) => (
-                <option key={n} value={n}>
-                  最多 {n} 張
-                </option>
-              ))}
-            </select>
-          )}
-        </label>
-        <label
-          className={`mt-3 flex items-center gap-2 text-sm ${channel === "delivery" ? "text-zinc-400" : "text-zinc-700"}`}
+        <button
+          className="mt-3 flex w-full items-center justify-between text-left text-sm text-zinc-600"
+          aria-expanded={moreSettings}
+          onClick={() => setMoreSettings((v) => !v)}
         >
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-amber-500"
-            disabled={channel === "delivery"}
-            checked={settings.sweetheart}
-            onChange={(e) => {
-              setSettings((s) => ({ ...s, sweetheart: e.target.checked }));
-              setResults(null);
-            }}
-          />
-          我有 2026 甜心卡（買 A 送 B）{channel === "delivery" && "：歡樂送不適用"}
-        </label>
-        {settings.sweetheart && channel === "instore" && (
-          <p className="mt-1 pl-6 text-xs text-zinc-400">
-            同一組 A＋B 每張單限用一次，不同組合可以同單；限單點，不能和 App 優惠券同單，不適用歡樂送。
-          </p>
-        )}
-        <CouponSection
-          channel={channel}
-          value={coupons}
-          onChange={(next) => {
-            setCoupons(next);
-            setResults(null);
-          }}
-        />
+          <span>
+            甜心卡、優惠券、拆單
+            {settingsSummary && <span className="ml-1 text-amber-700">（{settingsSummary}）</span>}
+          </span>
+          <span aria-hidden className="text-zinc-400">
+            {moreSettings ? "收起 ▴" : "設定 ▾"}
+          </span>
+        </button>
+        {moreSettings && settingsBody}
       </section>
 
-      <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
-        <h2 className="text-base font-semibold text-zinc-900">要點什麼</h2>
-        {!hasWants && (
-          <p className="mt-1 text-sm text-zinc-400">例如：大麥克 2、中薯 2、雞塊 12 塊、可樂 1、飲料都可以 1。</p>
-        )}
-        {hasWants && (
-          <ul className="mt-2 divide-y divide-zinc-100">
-            {sortedItems.map((w) => (
-              <li
-                key={w.itemId}
-                className={`-mx-2 flex items-center justify-between rounded-lg px-2 py-1.5 text-sm transition-colors duration-700 ${
-                  highlight.has(w.itemId) ? "bg-amber-100" : "bg-transparent"
+      {mode === "quick" && (
+        <>
+          <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
+            <h2 className="text-base font-semibold text-zinc-900">想吃什麼？</h2>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {POPULAR.filter((id) => available.has(id)).map((id) => {
+                const on = selectedMap.has(id);
+                return (
+                  <button
+                    key={id}
+                    aria-pressed={on}
+                    onClick={() => (on ? removeItem(id) : addItem(id))}
+                    className={`rounded-full px-3 py-1.5 text-sm ring-1 ${
+                      on ? "bg-amber-100 text-amber-900 ring-amber-300" : "bg-white text-zinc-700 ring-zinc-200 hover:ring-amber-300"
+                    }`}
+                  >
+                    {itemName.get(id)?.replace("（塊）", "")}
+                  </button>
+                );
+              })}
+              <button
+                aria-pressed={wants.anyDrink > 0}
+                onClick={() => changeWants((w) => ({ ...w, anyDrink: w.anyDrink > 0 ? 0 : 1 }))}
+                className={`rounded-full px-3 py-1.5 text-sm ring-1 ${
+                  wants.anyDrink > 0
+                    ? "bg-amber-100 text-amber-900 ring-amber-300"
+                    : "bg-white text-zinc-700 ring-zinc-200 hover:ring-amber-300"
                 }`}
               >
-                <span>
-                  <span className={available.has(w.itemId) ? "text-zinc-800" : "text-zinc-400 line-through"}>
-                    {itemName.get(w.itemId)}
-                  </span>
-                  {!available.has(w.itemId) && (
-                    <span className="ml-1 text-xs text-red-500">（{channel === "delivery" ? "外送" : "店內"}沒有供應，不計算）</span>
-                  )}
-                </span>
-                <QtyControl qty={w.qty} onChange={(q) => setQty(w.itemId, q)} />
-              </li>
-            ))}
-            {wants.anyDrink > 0 && (
-              <li className="-mx-2 flex items-center justify-between px-2 py-1.5 text-sm">
-                <span className="text-zinc-800">
-                  飲料都可以 <span className="text-xs text-zinc-400">（挑最划算的）</span>
-                </span>
-                <QtyControl qty={wants.anyDrink} onChange={(q) => changeWants((w) => ({ ...w, anyDrink: Math.max(0, q) }))} />
-              </li>
+                飲料都可以
+              </button>
+              <button
+                onClick={openPicker}
+                className="rounded-full bg-zinc-100 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-200"
+              >
+                更多品項…
+              </button>
+            </div>
+            {wantsList && (
+              <>
+                <h3 className="mt-4 text-xs font-medium text-zinc-500">數量</h3>
+                {wantsList}
+              </>
             )}
-          </ul>
-        )}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            className="rounded-full bg-amber-100 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-200"
-            onClick={openPicker}
-          >
-            ＋ 加品項
-          </button>
-          <button
-            className="rounded-full bg-zinc-100 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-200"
-            onClick={() => changeWants((w) => ({ ...w, anyDrink: w.anyDrink + 1 }))}
-          >
-            ＋ 飲料都可以
-          </button>
-          {hasWants && (
-            <button className="ml-auto text-sm text-zinc-400 hover:text-red-500" onClick={() => changeWants(() => emptyWants)}>
-              全部清除
-            </button>
+          </section>
+          {quick && (
+            <div id="result" className="mt-6">
+              <QuickResultView result={quick} onFull={() => setMode("full")} />
+            </div>
           )}
-        </div>
-      </section>
+        </>
+      )}
 
-      {results && (
-        <div id="result" className="mt-6">
-          <PlanView results={results} itemName={itemName} />
-        </div>
+      {mode === "budget" && (
+        <>
+          <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
+            <h2 className="text-base font-semibold text-zinc-900">預算多少？</h2>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {BUDGET_PRESETS.map((v) => (
+                <button
+                  key={v}
+                  aria-pressed={budget.limit === v}
+                  onClick={() => changeBudget({ limit: v })}
+                  className={`rounded-full px-3 py-1.5 text-sm tabular-nums ring-1 ${
+                    budget.limit === v
+                      ? "bg-amber-100 text-amber-900 ring-amber-300"
+                      : "bg-white text-zinc-700 ring-zinc-200 hover:ring-amber-300"
+                  }`}
+                >
+                  {v}
+                </button>
+              ))}
+              <label className="flex items-center gap-1 text-sm text-zinc-600">
+                自訂
+                <input
+                  aria-label="預算金額"
+                  inputMode="numeric"
+                  className="w-20 rounded-lg border border-zinc-300 px-2 py-1 text-right tabular-nums focus:border-amber-400 focus:outline-none"
+                  value={budget.limit || ""}
+                  onChange={(e) => changeBudget({ limit: Math.min(9999, Number(e.target.value.replace(/\D/g, "")) || 0) })}
+                />
+                元
+              </label>
+            </div>
+            <div className="mt-4 flex items-center justify-between text-sm text-zinc-800">
+              <span>幾個人吃</span>
+              <QtyControl qty={budget.people} removable={false} min={1} max={10} onChange={(q) => changeBudget({ people: q })} />
+            </div>
+            <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-amber-500"
+                checked={budget.needMain}
+                onChange={(e) => changeBudget({ needMain: e.target.checked })}
+              />
+              每人一定要有一份主餐（漢堡或沙拉）
+            </label>
+            <label className="mt-2 flex items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-amber-500"
+                checked={budget.needDrink}
+                onChange={(e) => changeBudget({ needDrink: e.target.checked })}
+              />
+              每人一定要有一杯飲料
+            </label>
+            <p className="mt-3 text-xs text-zinc-400">
+              在預算內挑出「單點原價加起來最高」的組合，也就是同樣的錢拿到最多東西。為了不要點出五杯可樂，{BUDGET_LIMITS_TEXT}。
+            </p>
+          </section>
+          {budgetPlan && (
+            <div id="result" className="mt-6">
+              <BudgetResultView plan={budgetPlan} limit={budget.limit} channel={channel} />
+            </div>
+          )}
+        </>
+      )}
+
+      {mode === "full" && (
+        <>
+          <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
+            <h2 className="text-base font-semibold text-zinc-900">要點什麼</h2>
+            {!hasWants && wants.items.length === 0 && (
+              <p className="mt-1 text-sm text-zinc-400">例如：大麥克 2、中薯 2、雞塊 12 塊、可樂 1、飲料都可以 1。</p>
+            )}
+            {wantsList}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                className="rounded-full bg-amber-100 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-200"
+                onClick={openPicker}
+              >
+                ＋ 加品項
+              </button>
+              <button
+                className="rounded-full bg-zinc-100 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-200"
+                onClick={() => changeWants((w) => ({ ...w, anyDrink: w.anyDrink + 1 }))}
+              >
+                ＋ 飲料都可以
+              </button>
+              {(hasWants || wants.items.length > 0) && (
+                <button className="ml-auto text-sm text-zinc-400 hover:text-red-500" onClick={() => changeWants(() => emptyWants)}>
+                  全部清除
+                </button>
+              )}
+            </div>
+          </section>
+          {results && (
+            <div id="result" className="mt-6">
+              <PlanView results={results} itemName={itemName} />
+            </div>
+          )}
+        </>
       )}
 
       <div className="fixed inset-x-0 bottom-0 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur">
         <button
-          className="mx-auto block w-full max-w-xl rounded-xl bg-amber-400 py-3 text-base font-bold text-zinc-900 disabled:opacity-40"
-          disabled={!hasWants || busy}
-          onClick={calculate}
+          className="mx-auto flex w-full max-w-xl items-center justify-center gap-2 rounded-xl bg-amber-400 py-3 text-base font-bold text-zinc-900 disabled:opacity-40"
+          disabled={busy || (mode === "budget" ? budget.limit <= 0 : !hasWants)}
+          aria-busy={busy}
+          onClick={mode === "full" ? calculate : mode === "quick" ? calculateQuick : calculateBudget}
         >
-          {busy ? "計算中…" : "算出最划算的點法"}
+          {busy && <Spinner />}
+          {busy ? "計算中…" : mode === "budget" ? `用 ${budget.limit} 元算算看` : "算出最划算的點法"}
         </button>
       </div>
 
@@ -429,10 +682,99 @@ export default function OrderApp() {
           channel={channel}
           onPick={addItem}
           onRemove={removeItem}
-          selected={new Map(wants.items.map((w) => [w.itemId, w.qty]))}
+          selected={selectedMap}
           onClose={closePicker}
         />
       )}
+    </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5 animate-spin" fill="none">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
+      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function QuickResultView({ result, onFull }: { result: QuickResult; onFull: () => void }) {
+  const { all, singles } = result;
+  if (all.status !== "optimal") return <div className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{all.message}</div>;
+  const saving = singles?.status === "optimal" ? singles.total - all.total : undefined;
+  return (
+    <div className="space-y-3">
+      {all.message && <TimeoutNote text={all.message} />}
+      <div className="flex items-end justify-between rounded-2xl bg-zinc-900 p-4 text-white">
+        <div>
+          <div className="text-xs text-zinc-300">最划算的點法</div>
+          <div className="text-3xl font-bold tabular-nums">NT$ {all.total}</div>
+        </div>
+        <div className="text-right text-sm">
+          {saving === undefined ? (
+            <span className="text-zinc-400">比較中…</span>
+          ) : saving > 0 ? (
+            <>
+              <div className="font-semibold text-amber-300">省 NT$ {saving}</div>
+              <div className="text-xs text-zinc-400">全部單點 {singles!.total}</div>
+            </>
+          ) : (
+            <span className="text-zinc-300">和全部單點同價</span>
+          )}
+        </div>
+      </div>
+      <OrderDetail plan={all} itemName={itemName} />
+      <button className="w-full text-center text-xs text-amber-700 hover:underline" onClick={onFull}>
+        想比較只用套餐、全部單點的差別？切到完整模式 →
+      </button>
+    </div>
+  );
+}
+
+function BudgetResultView({ plan, limit, channel }: { plan: Plan; limit: number; channel: Channel }) {
+  if (plan.status !== "optimal") return <div className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{plan.message}</div>;
+  // 拿到的全部品項（分配到的 + 多出來的）
+  const got = new Map<string, number>();
+  for (const a of plan.allocations) for (const i of a.items) got.set(i.itemId, (got.get(i.itemId) ?? 0) + i.qty);
+  for (const i of plan.surplus) got.set(i.itemId, (got.get(i.itemId) ?? 0) + i.qty);
+  const values = itemValues(channel);
+  const order = itemOrder(channel);
+  const list = [...got].sort(([a], [b]) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
+  const value = Math.round(list.reduce((s, [id, q]) => s + (values[id] ?? 0) * q, 0));
+  // 外送費不算拿到的東西，比較時從花費扣掉
+  const fees = plan.orders.reduce((s, o) => s + o.fee, 0);
+  const saving = value - (plan.total - fees);
+  return (
+    <div className="space-y-3">
+      {plan.message && <TimeoutNote text={plan.message} />}
+      <div className="rounded-2xl bg-zinc-900 p-4 text-white">
+        <div className="flex items-end justify-between">
+          <div>
+            <div className="text-xs text-zinc-300">要花</div>
+            <div className="text-3xl font-bold tabular-nums">NT$ {plan.total}</div>
+            <div className="text-xs text-zinc-400">
+              預算 {limit}
+              {limit - plan.total > 0 ? `，還剩 ${limit - plan.total}` : ""}
+            </div>
+          </div>
+          <div className="text-right text-sm">
+            <div className="text-xs text-zinc-300">這些東西單點要</div>
+            <div className="font-semibold tabular-nums">NT$ {value}</div>
+            {saving > 0 && <div className="text-xs font-semibold text-amber-300">等於省 NT$ {saving}</div>}
+          </div>
+        </div>
+        <p className="mt-3 border-t border-zinc-700 pt-2 text-sm text-zinc-200">
+          拿到：
+          {list
+            .map(([id, q]) => {
+              const name = itemName.get(id) ?? id;
+              return name.endsWith("（塊）") ? `${name.replace("（塊）", "")} ${q} 塊` : `${name}${q > 1 ? ` ×${q}` : ""}`;
+            })
+            .join("、")}
+        </p>
+      </div>
+      <OrderDetail plan={plan} itemName={itemName} showSurplus={false} />
     </div>
   );
 }

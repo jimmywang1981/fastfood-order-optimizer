@@ -147,6 +147,13 @@ export interface OrderRequest {
   exactItems?: boolean;
   /** 使用者持有的卡：群組 id → 是否持有（> 0 代表持有，例如 { sweetheart: 1 }） */
   ownedGroups?: Record<string, number>;
+  /**
+   * 預算模式：總金額（含外送費）不超過 limit，並讓拿到的品項「價值」總和最高；
+   * wants 變成「一定要有」的條件，可以是空的。
+   */
+  budget?: { limit: number; value: Record<string, number> };
+  /** 拿到的品項數量上限：items 的數量 × 權重（未指定為 1）合計 ≤ max */
+  supplyCaps?: { items: string[]; max: number; weight?: Record<string, number> }[];
 }
 
 export interface OrderLine {
@@ -179,6 +186,7 @@ export interface Allocation {
 
 export interface Plan {
   status: "optimal" | "infeasible" | "error";
+  /** optimal 時也可能有：計算超時，顯示目前找到的最好點法 */
   message?: string;
   orders: PlannedOrder[];
   total: number;

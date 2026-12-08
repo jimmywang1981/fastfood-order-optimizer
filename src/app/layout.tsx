@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "多人點餐省錢計算",
-  description: "選好每個人想吃的，算出最划算的速食點餐方式（非官方工具）",
+  title: "麥當勞點餐小工具",
+  description: "選好想吃的，算出最划算的麥當勞點餐方式；也能用預算配餐（非官方工具）",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
