@@ -40,8 +40,8 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# 側錄的 App 流量（含登入 token 與個資，絕不 commit）
+# 本機研究用的暫存資料（可能含個人資料），不公開
 /captures/
 
-# App 截圖（優惠券含可兌換條碼，不 commit）
+# 整理菜單用的 App 畫面截圖（優惠券含個人條碼），不公開
 /screenshots/

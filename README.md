@@ -1,36 +1,70 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 麥當勞點餐小工具
 
-## Getting Started
+選好想吃的東西，算出台灣麥當勞最划算的點法。非營利的個人專案。
 
-First, run the development server:
+> **非官方工具**：與麥當勞公司無關，未經其授權或背書。價格與優惠以官方 App 為準，本站資料可能過時。
+
+## 功能
+
+- **快速模式**：一兩個人用。點選想吃的品項，算出最省的點法，並顯示比全部單點省多少。會記住你選過的品項。
+- **預算模式**：不知道吃什麼時用。給預算、人數和想吃的類別（漢堡、沙拉、炸物、甜點、飲料），算出同樣的錢拿到最多東西的組合。
+- **完整模式**：三人以上揪團用。比較「全部單點」「只用套餐」「全部使用」三種點法，可以拆成多張單結帳。
+- **省錢規則頁**（`/tips`）：整理自己點餐時的省錢規則，數字直接由菜單資料計算。
+
+會考慮的優惠：
+
+- 套餐升級
+- 分享盒
+- 1+1
+- 甜心卡：同一組 A＋B 每單限用一次
+- App 優惠券：每單限用 1 張，且不能和甜心卡同單
+- 消費門檻
+
+支援店內（App 手機點餐）與歡樂送外送兩種價格。
+
+## 怎麼算的
+
+計算在瀏覽器裡完成，不需要伺服器，也不會上傳任何資料：
+
+1. 把每個購買方式（單點、套餐、分享盒、優惠）都當成一個選項，把各種使用限制寫成條件，組成**整數線性規劃**問題。
+2. 交給 [HiGHS](https://highs.dev/) 求解器（WebAssembly 版）找出總價最低的組合。HiGHS 用分支定界法搜尋，不是把所有組合都算過一遍。
+3. 預算模式則改成在總價不超過預算的條件下，讓拿到的品項單點原價總和最高。
+
+主要檔案：
+
+| 路徑 | 內容 |
+|---|---|
+| `src/engine/solve.ts` | 把點餐問題轉成線性規劃並求解 |
+| `src/engine/types.ts` | 菜單、優惠與點餐需求的資料模型 |
+| `src/data/menu-instore.ts` | 店內菜單與價格 |
+| `src/data/menu-delivery.ts` | 外送菜單與價格 |
+| `src/data/coupons.ts` | App 優惠券清單與範本 |
+| `src/data/item-values.ts` | 單點價、預算模式的分類與份量上限 |
+| `docs/` | 菜單轉錄紀錄與人工核對說明 |
+
+## 資料來源與更新
+
+- 菜單與價格由作者從官方 App 畫面人工整理，日期寫在各菜單檔的 `updatedAt`。
+- 外送服務費等規則參考公開網頁。
+- 本專案**不會**呼叫或繞過官方 App 的 API。
+- 優惠券內容會不定期變動，使用者可以在網站上用範本自行新增。
+
+價格有錯歡迎開 issue，請附上日期與通路（店內／外送）。
+
+## 開發
+
+需要 Node.js 20 以上。
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev     # http://localhost:3000
+npm test        # 單元測試（vitest）
+npm run lint
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+技術：Next.js（App Router）、React、TypeScript、Tailwind CSS、HiGHS。整個網站是靜態頁面，可以部署到 Vercel 等平台。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 授權
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+程式碼以 [MIT License](LICENSE) 釋出。「麥當勞」及相關商標屬於其權利人，本專案只用來描述適用對象。
