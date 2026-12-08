@@ -174,7 +174,7 @@ export function PlanView({ results, itemName }: { results: ScenarioResults; item
   return (
     <div className="space-y-3">
       {results.all.message && <TimeoutNote text={results.all.message} />}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-2">
         {SCENARIOS.map((s) => {
           const plan = results[s.id];
           const t = total(s.id);
@@ -203,7 +203,7 @@ export function PlanView({ results, itemName }: { results: ScenarioResults; item
                 {note}
               </div>
               {done && s.id === best && (
-                <div className={`mt-1 text-[11px] font-medium ${active ? "text-amber-300 dark:text-amber-700" : "text-amber-700"}`}>最划算</div>
+                <div className={`mt-1 text-[0.6875rem] font-medium ${active ? "text-amber-300 dark:text-amber-700" : "text-amber-700"}`}>最划算</div>
               )}
             </button>
           );

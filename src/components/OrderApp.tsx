@@ -414,7 +414,7 @@ export default function OrderApp() {
   }
 
   const channelRow = (
-    <div className="flex items-center gap-2 text-sm" role="radiogroup" aria-label="點餐方式">
+    <div className="flex flex-wrap items-center gap-2 text-sm" role="radiogroup" aria-label="點餐方式">
       {(
         [
           ["instore", "店內／手機點餐"],
@@ -425,7 +425,7 @@ export default function OrderApp() {
           key={id}
           role="radio"
           aria-checked={channel === id}
-          className={`rounded-full px-3 py-1 font-medium ${
+          className={`whitespace-nowrap rounded-full px-3 py-1 font-medium ${
             channel === id ? "bg-amber-400 text-black" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
           }`}
           onClick={() => changeSettings({ channel: id })}
@@ -535,9 +535,9 @@ export default function OrderApp() {
     <div className="mx-auto w-full max-w-xl px-4 pb-32 pt-6">
       <header className="mb-4">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-900">速算堡</span>
-            <span className="text-sm font-medium text-zinc-500">麥當勞點餐省錢計算</span>
+          <h1 className="flex flex-wrap items-baseline gap-x-2">
+            <span className="whitespace-nowrap text-2xl font-bold text-zinc-900">速算堡</span>
+            <span className="whitespace-nowrap text-sm font-medium text-zinc-500">麥當勞點餐省錢計算</span>
           </h1>
           <ThemeToggle />
         </div>
@@ -566,7 +566,7 @@ export default function OrderApp() {
             }}
           >
             <span className="block text-sm font-semibold">{m.label}</span>
-            <span className={`block text-[11px] ${mode === m.id ? "text-amber-700" : "text-zinc-500"}`}>{m.who}</span>
+            <span className={`block text-[0.6875rem] ${mode === m.id ? "text-amber-700" : "text-zinc-500"}`}>{m.who}</span>
           </button>
         ))}
       </div>

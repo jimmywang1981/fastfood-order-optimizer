@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import { UMAMI_DOMAINS, UMAMI_WEBSITE_ID } from "@/lib/analytics";
 import { themeInitScript } from "@/lib/theme";
+import { textSizeCss, textSizeScript } from "@/lib/textSize";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import "./globals.css";
 
@@ -33,6 +34,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: textSizeScript }} />
+        <style dangerouslySetInnerHTML={{ __html: textSizeCss }} />
       </head>
       <body className="min-h-full flex flex-col">
         {children}
