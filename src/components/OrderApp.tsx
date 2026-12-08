@@ -15,6 +15,7 @@ import {
 import { deliveryMenu } from "@/data/menu-delivery";
 import { instoreMenu as menu } from "@/data/menu-instore";
 import { loadSolver, solveOrder } from "@/engine/solve";
+import { savingBucket, track } from "@/lib/analytics";
 import type { Channel, Menu, OrderRequest, Plan } from "@/engine/types";
 import { type CouponState, CouponSection, customDef, emptyCoupons, formReady, todayTW } from "./CouponSection";
 import { ItemPicker, defaultQty, itemOrder } from "./ItemPicker";
@@ -325,6 +326,13 @@ export default function OrderApp() {
     requestAnimationFrame(() => document.getElementById("result")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, [busy, results, quick, budgetPlan]);
 
+  /** 計算結果的匿名統計：模式、點餐方式、省下金額區間、有沒有用甜心卡或優惠券（不送品項與金額） */
+  function trackCalc(m: Mode, saving: number | undefined, ok = true) {
+    const sweet = settings.sweetheart && channel === "instore";
+    const perks = [sweet ? "甜心卡" : "", couponCount ? "優惠券" : ""].filter(Boolean).join("+") || "無";
+    track("calculate", { mode: m, channel, result: ok ? (m === "budget" ? "成功" : savingBucket(saving)) : "失敗", perks });
+  }
+
   async function calculate() {
     setBusy(true);
     try {
@@ -334,7 +342,7 @@ export default function OrderApp() {
       const all = await solveOrder(fullMenuOf(settings, coupons), { ...base, ownedGroups: ownedGroupsOf(settings) });
       setResults({ all });
       scrollToResult();
-      if (all.status !== "optimal") return;
+      if (all.status !== "optimal") return trackCalc("full", undefined, false);
 
       const activeMenu = menus[channel];
       const scenarios: [ScenarioId, () => Promise<Plan>][] = [
@@ -347,6 +355,7 @@ export default function OrderApp() {
         await nextFrame();
         const plan = await run();
         setResults((r) => (r ? { ...r, [id]: plan } : r));
+        if (id === "singles") trackCalc("full", plan.status === "optimal" ? plan.total - all.total : undefined);
       }
     } finally {
       setBusy(false);
@@ -361,10 +370,11 @@ export default function OrderApp() {
       const all = await solveOrder(fullMenuOf(settings, coupons), { ...base, ownedGroups: ownedGroupsOf(settings) });
       setQuick({ all });
       scrollToResult();
-      if (all.status !== "optimal") return;
+      if (all.status !== "optimal") return trackCalc("quick", undefined, false);
       await nextFrame();
       const singles = await solveOrder(menus[channel], { ...base, allowedKinds: ["single"], exactItems: true });
       setQuick({ all, singles });
+      trackCalc("quick", singles.status === "optimal" ? singles.total - all.total : undefined);
     } finally {
       setBusy(false);
     }
@@ -396,6 +406,7 @@ export default function OrderApp() {
       });
       setBudgetPlan(plan);
       scrollToResult();
+      trackCalc("budget", undefined, plan.status === "optimal");
     } finally {
       setBusy(false);
     }
@@ -541,8 +552,10 @@ export default function OrderApp() {
               mode === m.id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600 hover:text-zinc-900"
             }`}
             onClick={() => {
-              if (m.id === "quick" && mode !== "quick") setRecentView(recent);
+              if (m.id === mode) return;
+              if (m.id === "quick") setRecentView(recent);
               setMode(m.id);
+              track("mode", { mode: m.id });
             }}
           >
             <span className="block text-sm font-semibold">{m.label}</span>
@@ -745,6 +758,8 @@ export default function OrderApp() {
           )}
         </>
       )}
+
+      <p className="mt-10 text-center text-xs text-zinc-400">本站使用不含 Cookie 的匿名統計（Umami），只記錄使用次數與功能，不收集個人資料、品項或金額。</p>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur">
         <button

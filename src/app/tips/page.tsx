@@ -256,6 +256,7 @@ export default function TipsPage() {
           </Link>
           比較準。
         </p>
+        <p className="mt-10 text-center text-xs text-zinc-400">本站使用不含 Cookie 的匿名統計（Umami），只記錄使用次數與功能，不收集個人資料、品項或金額。</p>
       </div>
     </main>
   );
