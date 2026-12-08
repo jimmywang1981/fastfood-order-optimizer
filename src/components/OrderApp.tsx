@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { catalogCoupons, withCoupons } from "@/data/coupons";
 import { deliveryMenu } from "@/data/menu-delivery";
@@ -7,7 +8,7 @@ import { anyDrinkIds, instoreMenu as menu } from "@/data/menu-instore";
 import { loadSolver, solveOrder } from "@/engine/solve";
 import type { Channel, Menu, OrderRequest, Plan } from "@/engine/types";
 import { type CouponState, CouponSection, customDef, emptyCoupons, formReady, todayTW } from "./CouponSection";
-import { ItemPicker } from "./ItemPicker";
+import { ItemPicker, defaultQty, itemOrder } from "./ItemPicker";
 import { type ScenarioId, type ScenarioResults, PlanView } from "./PlanView";
 
 /** 整張訂單要的東西：品項與數量，加上「飲料都可以」幾杯 */
@@ -59,17 +60,58 @@ function migrateDiners(diners: { wants: { itemId: string; qty: number }[]; anyDr
   return { items, anyDrink: diners.filter((d) => d.anyDrink).length };
 }
 
+/** 數量步進器：數量是 1 時減號變成刪除；數字可以直接輸入 */
 function QtyControl({ qty, onChange }: { qty: number; onChange: (q: number) => void }) {
   return (
-    <span className="flex items-center gap-2">
-      <button aria-label="減少" className="h-7 w-7 rounded-full bg-zinc-100 text-zinc-700" onClick={() => onChange(qty - 1)}>
-        −
+    <span className="flex items-center gap-1.5">
+      <button
+        aria-label={qty <= 1 ? "刪除" : "減少"}
+        className={`flex h-7 w-7 items-center justify-center rounded-full ${
+          qty <= 1 ? "bg-red-50 text-red-500 hover:bg-red-100" : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
+        }`}
+        onClick={() => onChange(qty - 1)}
+      >
+        {qty <= 1 ? (
+          <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+          </svg>
+        ) : (
+          "−"
+        )}
       </button>
-      <span className="w-6 text-center tabular-nums">{qty}</span>
-      <button aria-label="增加" className="h-7 w-7 rounded-full bg-zinc-100 text-zinc-700" onClick={() => onChange(qty + 1)}>
+      {/* key=qty：外部數量改變時重設輸入框 */}
+      <QtyInput key={qty} qty={qty} onChange={onChange} />
+      <button
+        aria-label="增加"
+        className="h-7 w-7 rounded-full bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
+        onClick={() => onChange(qty + 1)}
+      >
         +
       </button>
     </span>
+  );
+}
+
+function QtyInput({ qty, onChange }: { qty: number; onChange: (q: number) => void }) {
+  const [draft, setDraft] = useState(String(qty));
+  const commit = () => {
+    const n = Number.parseInt(draft, 10);
+    if (Number.isFinite(n) && n >= 0) onChange(Math.min(n, 999));
+    else setDraft(String(qty));
+  };
+  return (
+    <input
+      aria-label="數量"
+      inputMode="numeric"
+      className="w-9 rounded-md border border-transparent py-0.5 text-center tabular-nums hover:border-zinc-200 focus:border-amber-400 focus:outline-none"
+      value={draft}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+    />
   );
 }
 
@@ -78,6 +120,9 @@ export default function OrderApp() {
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [coupons, setCoupons] = useState<CouponState>(emptyCoupons);
   const [picking, setPicking] = useState(false);
+  /** 這次打開挑選視窗新加的品項；關閉後短暫亮起，提示可以調數量 */
+  const [addedInPicker, setAddedInPicker] = useState<string[]>([]);
+  const [highlight, setHighlight] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<ScenarioResults | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -115,16 +160,28 @@ export default function OrderApp() {
     setWants(fn);
     setResults(null);
   };
-  const addItem = (itemId: string) =>
-    changeWants((w) => {
-      const existing = w.items.find((x) => x.itemId === itemId);
-      return {
-        ...w,
-        items: existing
-          ? w.items.map((x) => (x.itemId === itemId ? { ...x, qty: x.qty + (itemId === "nugget" ? 6 : 1) } : x))
-          : [...w.items, { itemId, qty: itemId === "nugget" ? 6 : itemId.startsWith("crispy") ? 2 : 1 }],
-      };
-    });
+  const addItem = (itemId: string) => {
+    changeWants((w) =>
+      w.items.some((x) => x.itemId === itemId) ? w : { ...w, items: [...w.items, { itemId, qty: defaultQty(itemId) }] },
+    );
+    setAddedInPicker((a) => [...a, itemId]);
+  };
+  const removeItem = (itemId: string) => {
+    changeWants((w) => ({ ...w, items: w.items.filter((x) => x.itemId !== itemId) }));
+    setAddedInPicker((a) => a.filter((x) => x !== itemId));
+  };
+  const openPicker = () => {
+    setAddedInPicker([]);
+    setPicking(true);
+  };
+  const closePicker = () => {
+    setPicking(false);
+    if (addedInPicker.length) {
+      const ids = new Set(addedInPicker);
+      setHighlight(ids);
+      setTimeout(() => setHighlight((h) => (h === ids ? new Set() : h)), 1200);
+    }
+  };
   const setQty = (itemId: string, qty: number) =>
     changeWants((w) => ({
       ...w,
@@ -136,6 +193,11 @@ export default function OrderApp() {
   const available = availableByChannel[channel];
   const missing = useMemo(() => wants.items.filter((w) => !available.has(w.itemId)), [wants, available]);
   const hasWants = wants.items.length > missing.length || wants.anyDrink > 0;
+  // 清單照挑選選單的順序（類別、類別內由貴到便宜）
+  const sortedItems = useMemo(() => {
+    const order = itemOrder(channel);
+    return [...wants.items].sort((a, b) => (order.get(a.itemId) ?? 1e9) - (order.get(b.itemId) ?? 1e9));
+  }, [wants, channel]);
 
   async function calculate() {
     setBusy(true);
@@ -196,6 +258,9 @@ export default function OrderApp() {
         <p className="mt-1 text-sm text-zinc-500">
           選好這次要點的東西和數量，算出最划算的點法。非官方工具，價格以官方 App 為準（資料更新：{menu.updatedAt}）。
         </p>
+        <Link href="/tips" className="mt-1 inline-block text-sm font-medium text-amber-700 hover:underline">
+          想自己點？看省錢規則 →
+        </Link>
       </header>
 
       <section className="mb-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
@@ -292,8 +357,13 @@ export default function OrderApp() {
         )}
         {hasWants && (
           <ul className="mt-2 divide-y divide-zinc-100">
-            {wants.items.map((w) => (
-              <li key={w.itemId} className="flex items-center justify-between py-1.5 text-sm">
+            {sortedItems.map((w) => (
+              <li
+                key={w.itemId}
+                className={`-mx-2 flex items-center justify-between rounded-lg px-2 py-1.5 text-sm transition-colors duration-700 ${
+                  highlight.has(w.itemId) ? "bg-amber-100" : "bg-transparent"
+                }`}
+              >
                 <span>
                   <span className={available.has(w.itemId) ? "text-zinc-800" : "text-zinc-400 line-through"}>
                     {itemName.get(w.itemId)}
@@ -306,7 +376,7 @@ export default function OrderApp() {
               </li>
             ))}
             {wants.anyDrink > 0 && (
-              <li className="flex items-center justify-between py-1.5 text-sm">
+              <li className="-mx-2 flex items-center justify-between px-2 py-1.5 text-sm">
                 <span className="text-zinc-800">
                   飲料都可以 <span className="text-xs text-zinc-400">（挑最划算的）</span>
                 </span>
@@ -318,7 +388,7 @@ export default function OrderApp() {
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             className="rounded-full bg-amber-100 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-200"
-            onClick={() => setPicking(true)}
+            onClick={openPicker}
           >
             ＋ 加品項
           </button>
@@ -356,9 +426,11 @@ export default function OrderApp() {
         <ItemPicker
           title="要點什麼？"
           available={available}
+          channel={channel}
           onPick={addItem}
+          onRemove={removeItem}
           selected={new Map(wants.items.map((w) => [w.itemId, w.qty]))}
-          onClose={() => setPicking(false)}
+          onClose={closePicker}
         />
       )}
     </div>

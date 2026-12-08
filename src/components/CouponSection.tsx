@@ -12,7 +12,7 @@ import {
 } from "@/data/coupons";
 import { instoreMenu as menu } from "@/data/menu-instore";
 import type { Channel, ItemQty } from "@/engine/types";
-import { ItemPicker } from "./ItemPicker";
+import { ItemPicker, defaultQty } from "./ItemPicker";
 
 /** 範本表單：依類型只用到其中幾個欄位 */
 export interface CouponForm {
@@ -256,7 +256,7 @@ export function CouponSection({
             setForm(itemTarget.id, {
               items: existing
                 ? items.map((i) => (i.itemId === itemId ? { ...i, qty: i.qty + step } : i))
-                : [...items, { itemId, qty: itemId === "nugget" ? 6 : itemId.startsWith("crispy") ? 2 : 1 }],
+                : [...items, { itemId, qty: defaultQty(itemId) }],
             });
           }}
           onClose={() => setItemPickerFor(null)}
