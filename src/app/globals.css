@@ -74,3 +74,13 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* iOS Safari 在字級小於 16px 的輸入框聚焦時會自動放大頁面，導致要左右滑動才看得到內容。
+   觸控裝置上把輸入框字級固定為 16px（不放在 @layer 內，才能蓋過 Tailwind 的 text-sm 等） */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
