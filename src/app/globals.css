@@ -81,3 +81,74 @@ body {
 html {
   scrollbar-gutter: stable;
 }
+
+/* ── 形象頁「收據對決」（IntroSplash）── */
+.intro {
+  display: none;
+}
+html[data-intro] .intro {
+  display: flex;
+}
+html[data-intro] body {
+  overflow: hidden;
+}
+/* 形象頁深淺模式長一樣：深色模式下把用到的顏色還原成淺色版 */
+[data-theme="dark"] .intro {
+  --color-white: #fff;
+  --color-zinc-300: oklch(87.1% 0.006 286.286);
+  --color-zinc-500: oklch(55.2% 0.016 285.938);
+  --color-zinc-900: oklch(21% 0.006 285.885);
+  --color-amber-300: oklch(87.9% 0.169 91.605);
+  --color-amber-700: oklch(55.5% 0.163 48.998);
+  color-scheme: light;
+}
+/* 收據底部鋸齒 */
+.intro-receipt {
+  --zig: 8px;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(var(--zig) * 2) 100%;
+  animation: intro-receipt 0.45s ease-out both;
+}
+.intro-line {
+  animation: intro-print 0.25s ease-out both;
+}
+.intro-pop {
+  animation: intro-pop 0.35s ease-out both;
+}
+.intro-stamp {
+  position: absolute;
+  right: -0.25rem;
+  bottom: -1.6rem;
+  padding: 0.15rem 0.5rem;
+  border: 3px solid #dc2626;
+  border-radius: 0.4rem;
+  color: #dc2626;
+  font-weight: 900;
+  font-size: 1.25rem;
+  white-space: nowrap;
+  background: rgb(255 255 255 / 0.85);
+  transform: rotate(-12deg);
+  animation: intro-stamp 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) 2.6s both;
+}
+.intro-cta {
+  animation: intro-pulse 1.6s ease-in-out 3.6s infinite;
+}
+@keyframes intro-receipt {
+  from { opacity: 0; transform: translateY(24px) rotate(0deg); }
+}
+@keyframes intro-print {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+@keyframes intro-pop {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes intro-stamp {
+  from { opacity: 0; transform: rotate(-12deg) scale(2.4); }
+}
+@keyframes intro-pulse {
+  50% { transform: scale(1.06); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro *, .intro {
+    animation: none !important;
+  }
+}

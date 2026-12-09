@@ -16,6 +16,7 @@ import { deliveryMenu } from "@/data/menu-delivery";
 import { instoreMenu as menu } from "@/data/menu-instore";
 import { loadSolver, solveOrder } from "@/engine/solve";
 import { savingBucket, track } from "@/lib/analytics";
+import { SHOW_INTRO_EVENT } from "@/lib/intro";
 import type { Channel, Menu, OrderRequest, Plan } from "@/engine/types";
 import { type CouponState, CouponSection, customDef, emptyCoupons, formReady, todayTW } from "./CouponSection";
 import { ItemPicker, defaultQty, itemOrder } from "./ItemPicker";
@@ -546,6 +547,12 @@ export default function OrderApp() {
           <Link href="/tips" className="ml-1 whitespace-nowrap font-medium text-amber-700 hover:underline">
             想自己點？看省錢規則 →
           </Link>
+          <button
+            className="ml-2 whitespace-nowrap font-medium text-amber-700 hover:underline"
+            onClick={() => window.dispatchEvent(new Event(SHOW_INTRO_EVENT))}
+          >
+            這是什麼？
+          </button>
         </p>
       </header>
 
