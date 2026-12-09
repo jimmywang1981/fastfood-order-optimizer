@@ -6,6 +6,7 @@ import { themeInitScript } from "@/lib/theme";
 import { textSizeCss, textSizeScript } from "@/lib/textSize";
 import { introInitScript } from "@/lib/intro";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
+import { UpdatePrompt } from "@/components/UpdatePrompt";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -53,6 +54,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         {children}
         <ServiceWorkerRegister />
+        <UpdatePrompt />
         {UMAMI_WEBSITE_ID && (
           <Script
             src="https://cloud.umami.is/script.js"
