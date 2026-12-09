@@ -18,7 +18,7 @@
 /*
  * 深色模式：<html data-theme="dark">（layout 的 inline script 在第一次繪製前設定）。
  * 元件都寫淺色的 Tailwind 顏色（bg-white、text-zinc-900…），這裡把調色盤整組換成深色版本，
- * 不用在每個元件加 dark:。white 是卡片底色、zinc 深淺對調、amber/red 的淺底變暗、深字變亮。
+ * 不用在每個元件加 dark:。white 是卡片底色、zinc 深淺對調、amber/red/emerald 的淺底變暗、深字變亮。
  */
 [data-theme="dark"] {
   color-scheme: dark;
@@ -55,6 +55,13 @@
   --color-red-500: #f87171;
   --color-red-700: #fca5a5;
   --color-red-800: #fecaca;
+
+  /* 回報已修正的通知 */
+  --color-emerald-50: #0b2219;
+  --color-emerald-100: #0f3324;
+  --color-emerald-200: #16503a;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-900: #d1fae5;
 }
 
 /* 本來就是深底白字的重點卡片：深色模式下沿用原本配色，加一圈細框和背景區隔 */

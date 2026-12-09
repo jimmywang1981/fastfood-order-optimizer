@@ -1,7 +1,7 @@
 /**
  * Service worker（/sw.js）：讓網站在網路不穩或連不上時也能打開。
  *
- * - 頁面（/、/tips）：先試網路，失敗或 3 秒沒回應就用上次存的版本，有網路時順便更新。
+ * - 頁面（/、/tips、/changelog）：先試網路，失敗或 3 秒沒回應就用上次存的版本，有網路時順便更新。
  * - /_next/static/*：檔名含雜湊、內容不會變，直接用快取。
  * - highs.wasm 與圖示：先試網路，連不上用快取。
  * - 其他網站（例如統計）不經過這裡。
@@ -13,7 +13,7 @@ const VERSION = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? "local";
 
 const source = /* js */ `
 const CACHE = "sushuanbao-${VERSION}";
-const PAGES = ["/", "/tips"];
+const PAGES = ["/", "/tips", "/changelog"];
 const NETWORK_TIMEOUT = 3000;
 
 // 從 HTML 找出頁面用到的靜態檔（JS、CSS、字型）

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { track } from "@/lib/analytics";
 import { sendFeedback } from "@/lib/feedback";
+import { addReport, newCode } from "@/lib/reports";
+import Link from "next/link";
 
 const TYPES = ["價格或品項不對", "算出來怪怪的", "少了優惠或套餐", "功能建議", "其他"];
 const MAX = 1000;
@@ -13,6 +15,8 @@ export function FeedbackDialog({ context, onClose }: { context: string; onClose:
   const [message, setMessage] = useState("");
   const [attach, setAttach] = useState(true);
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  /** 回報代碼：一起送進表單，也存在本機；修好後列在更新紀錄，下次打開會通知 */
+  const [code] = useState(newCode);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -25,7 +29,8 @@ export function FeedbackDialog({ context, onClose }: { context: string; onClose:
     if (!message.trim() || state === "sending") return;
     setState("sending");
     try {
-      await sendFeedback(type, message.trim(), attach ? context : "");
+      await sendFeedback(`${type} #${code}`, message.trim(), attach ? context : "");
+      addReport(code, type, message.trim());
       track("feedback_sent", { type });
       setState("sent");
     } catch {
@@ -54,7 +59,16 @@ export function FeedbackDialog({ context, onClose }: { context: string; onClose:
               🙏
             </div>
             <p className="font-semibold text-zinc-900">收到了，謝謝你！</p>
-            <p className="text-sm text-zinc-500">會盡快查看修正。價格以官方 App 為準。</p>
+            <p className="text-sm text-zinc-500">
+              回報代碼 <b className="font-mono tracking-wider text-zinc-800">{code}</b>
+            </p>
+            <p className="text-sm text-zinc-500">
+              修好後，用同一支手機（或電腦）打開速算堡就會通知你，也會寫在
+              <Link href="/changelog" className="mx-0.5 font-medium text-amber-700 hover:underline">
+                更新紀錄
+              </Link>
+              。
+            </p>
           </div>
         ) : (
           <form className="space-y-4 p-4" onSubmit={submit}>

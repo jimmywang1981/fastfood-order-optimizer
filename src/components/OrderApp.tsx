@@ -17,6 +17,7 @@ import { instoreMenu as menu } from "@/data/menu-instore";
 import { loadSolver, solveOrder } from "@/engine/solve";
 import { savingBucket, track } from "@/lib/analytics";
 import { feedbackEnabled } from "@/lib/feedback";
+import { type Report, fixedUnnotified, markNotified } from "@/lib/reports";
 import { SHOW_INTRO_EVENT } from "@/lib/intro";
 import type { Channel, Menu, OrderRequest, Plan } from "@/engine/types";
 import { FeedbackDialog } from "./FeedbackDialog";
@@ -257,6 +258,8 @@ export default function OrderApp() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [feedback, setFeedback] = useState(false);
+  /** 使用者回報過、已經修好的問題（打開時通知一次） */
+  const [fixedReports, setFixedReports] = useState<Report[]>([]);
 
   // 讀取／保存上次的輸入
   useEffect(() => {
@@ -287,6 +290,7 @@ export default function OrderApp() {
     } catch {
       /* 壞掉的儲存資料直接忽略 */
     }
+    setFixedReports(fixedUnnotified());
     setLoaded(true);
     loadSolver({ locateFile: (f: string) => `/${f}` }).catch(() => {});
   }, []);
@@ -610,6 +614,38 @@ export default function OrderApp() {
         </p>
       </header>
 
+      {fixedReports.length > 0 && (
+        <div role="status" className="mb-4 flex items-start gap-3 rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900 ring-1 ring-emerald-200">
+          <span aria-hidden className="text-lg leading-none">
+            🎉
+          </span>
+          <div className="flex-1">
+            <p>
+              你回報的
+              {fixedReports.map((r) => `「${r.snippet || r.type}」`).join("、")}
+              已經修正了，謝謝你！
+            </p>
+            <Link
+              href="/changelog"
+              className="font-medium text-emerald-700 hover:underline"
+              onClick={() => markNotified(fixedReports.map((r) => r.code))}
+            >
+              看更新紀錄 →
+            </Link>
+          </div>
+          <button
+            aria-label="關閉通知"
+            className="rounded-full px-2 text-emerald-700 hover:bg-emerald-100"
+            onClick={() => {
+              markNotified(fixedReports.map((r) => r.code));
+              setFixedReports([]);
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-3 gap-1 rounded-xl bg-zinc-200/70 p-1" role="tablist" aria-label="模式">
         {MODES.map((m) => (
           <button
@@ -833,6 +869,9 @@ export default function OrderApp() {
           <button className="ml-1 whitespace-nowrap font-medium text-amber-700 hover:underline" onClick={() => setFeedback(true)}>
             回報問題 →
           </button>
+          <Link href="/changelog" className="ml-3 whitespace-nowrap text-zinc-500 hover:underline">
+            更新紀錄
+          </Link>
         </p>
       )}
 
