@@ -23,6 +23,17 @@ export const metadata: Metadata = {
   applicationName: "速算堡",
   appleWebApp: { title: "速算堡" },
   description: "選好想吃的，算出最划算的麥當勞點餐方式；也能用預算配餐（非官方工具）",
+  // 分享預覽圖 src/app/opengraph-image.png 需要完整網址
+  metadataBase: new URL("https://orderopt.vercel.app"),
+  openGraph: {
+    title: "速算堡｜麥當勞點餐，幫你算到最省",
+    description: "套餐、1+1、甜心卡、優惠券怎麼搭最省？點選想吃的，馬上算出最划算的點法。免費、免註冊、沒廣告（非官方工具）",
+    siteName: "速算堡",
+    locale: "zh_TW",
+    type: "website",
+    url: "/",
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

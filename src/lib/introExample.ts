@@ -5,7 +5,8 @@ import { instoreMenu as menu } from "@/data/menu-instore";
  * 兩個人，一個要大麥克＋中薯＋中杯可樂，一個要麥香雞＋小杯可樂。
  * - 一般點法：大麥克 ABC 餐＋麥香雞＋小杯可樂
  * - 速算堡：大麥克單點＋1+1 麥香雞（配小杯可樂）＋甜心卡買大薯送中杯可樂（中薯順便升級成大薯）
- * introExample.test.ts 會檢查這仍是求解器算出的最省點法，菜單調價時要跟著換範例。
+ * introExample.test.ts 會檢查這仍是求解器算出的最省點法，菜單調價時要跟著換範例；
+ * 分享預覽圖 scripts/og-image.html 用同一組金額，換範例後要改它並執行 npm run og-image。
  */
 const price = (id: string) => {
   const p = menu.offers.find((o) => o.id === id)?.price.instore;

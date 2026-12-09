@@ -9,6 +9,16 @@ import type { Channel, Menu } from "@/engine/types";
 export const metadata: Metadata = {
   title: "自己點餐的省錢規則｜速算堡",
   description: "依目前價格整理的速食點餐省錢規則：套餐、1+1、分享盒、甜心卡、外送怎麼點最划算（非官方整理）",
+  openGraph: {
+    title: "自己點餐的省錢規則｜速算堡",
+    description: "套餐、1+1、分享盒、甜心卡、外送怎麼點最划算？依目前價格整理的省錢規則（非官方整理）",
+    siteName: "速算堡",
+    locale: "zh_TW",
+    type: "article",
+    url: "/tips",
+    // 頁面自己設了 openGraph，不會再繼承根目錄的 opengraph-image.png，要明確指定
+    images: [{ url: "/opengraph-image.png", width: 1200, height: 630, alt: "速算堡：麥當勞點餐省錢計算" }],
+  },
 };
 
 // 頁面上的金額都由菜單資料計算，價格更新後會跟著變
