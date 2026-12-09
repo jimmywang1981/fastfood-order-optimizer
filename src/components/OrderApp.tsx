@@ -537,7 +537,19 @@ export default function OrderApp() {
       <header className="mb-4">
         <div className="flex items-center justify-between gap-3">
           <h1 className="flex flex-wrap items-baseline gap-x-2">
-            <span className="whitespace-nowrap text-2xl font-bold text-zinc-900">速算堡</span>
+            <button
+              className="group relative whitespace-nowrap text-2xl font-bold text-zinc-900"
+              aria-label="速算堡（看介紹）"
+              onClick={() => window.dispatchEvent(new Event(SHOW_INTRO_EVENT))}
+            >
+              速算堡
+              <span
+                aria-hidden
+                className="pointer-events-none absolute left-0 top-full z-10 mt-1 whitespace-nowrap rounded-md bg-zinc-900 px-2 py-1 text-xs font-medium text-white opacity-0 shadow transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+              >
+                看看速算堡在做什麼
+              </span>
+            </button>
             <span className="whitespace-nowrap text-sm font-medium text-zinc-500">麥當勞點餐省錢計算</span>
           </h1>
           <ThemeToggle />
@@ -547,12 +559,6 @@ export default function OrderApp() {
           <Link href="/tips" className="ml-1 whitespace-nowrap font-medium text-amber-700 hover:underline">
             想自己點？看省錢規則 →
           </Link>
-          <button
-            className="ml-2 whitespace-nowrap font-medium text-amber-700 hover:underline"
-            onClick={() => window.dispatchEvent(new Event(SHOW_INTRO_EVENT))}
-          >
-            這是什麼？
-          </button>
         </p>
       </header>
 

@@ -127,10 +127,10 @@ html[data-intro] body {
   white-space: nowrap;
   background: rgb(255 255 255 / 0.85);
   transform: rotate(-12deg);
-  animation: intro-stamp 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) 2.6s both;
+  animation: intro-stamp 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) 2.8s both;
 }
 .intro-cta {
-  animation: intro-pulse 1.6s ease-in-out 3.6s infinite;
+  animation: intro-pulse 1.6s ease-in-out 3.8s infinite;
 }
 @keyframes intro-receipt {
   from { opacity: 0; transform: translateY(24px) rotate(0deg); }

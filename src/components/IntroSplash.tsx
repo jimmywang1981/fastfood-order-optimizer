@@ -1,33 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { instoreMenu as menu } from "@/data/menu-instore";
 import { track } from "@/lib/analytics";
 import { INTRO_KEY, SHOW_INTRO_EVENT } from "@/lib/intro";
+import {
+  type ReceiptLine,
+  introSaving,
+  introUpdatedAt,
+  smartLines,
+  smartTotal,
+  usualLines,
+  usualTotal,
+} from "@/lib/introExample";
 
-const price = (id: string) => {
-  const p = menu.offers.find((o) => o.id === id)?.price.instore;
-  if (p === undefined) throw new Error(`找不到價格：${id}`);
-  return p;
-};
-
-// 範例：大麥克＋小薯＋6 塊雞塊＋中杯可樂，分開單點 vs 點大麥克 DE 餐（價格取自菜單資料）
-const singles: [string, number][] = [
-  ["大麥克", price("bigmac")],
-  ["小薯", price("fries_s")],
-  ["6 塊雞塊", price("nugget6")],
-  ["可樂（中）", price("coke_m")],
-];
-const singlesTotal = singles.reduce((s, [, p]) => s + p, 0);
-const deTotal = price("bigmac_de");
-const saving = singlesTotal - deTotal;
+const STEP = 0.15;
+const LEFT_START = 0.5;
+const RIGHT_START = 1.7;
 
 /**
  * 形象頁「收據對決」：第一次來時蓋在計算頁上面，點畫面任何地方進入。
  * 顯示與否由 <html data-intro> 決定（head inline script 在第一次繪製前設定），避免閃爍。
  */
 export function IntroSplash() {
-  // 換 key 讓「這是什麼？」重新播放動畫
+  // 換 key 讓點標題「速算堡」重新播放動畫
   const [play, setPlay] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -73,75 +68,73 @@ export function IntroSplash() {
       <div className="my-auto w-full max-w-md">
         <div className="intro-pop text-center" style={{ animationDelay: "0s" }}>
           <div className="text-4xl font-black tracking-wide">速算堡</div>
-          <p className="mt-1 text-base font-semibold">
-            麥當勞點餐，幫你算到最省
+          <p className="mt-2 text-base font-semibold leading-snug">
+            套餐誰都會點，
+            <br />
+            1+1、甜心卡、優惠券怎麼搭才最省？
           </p>
         </div>
 
-        <div className="mt-6 grid grid-cols-2 items-start gap-3">
-          <Receipt title="分開單點" total={singlesTotal} base={0.4}>
-            {singles.map(([name, p], i) => (
-              <Line key={name} delay={0.4 + i * 0.18} name={name} price={p} />
-            ))}
-          </Receipt>
+        <p className="intro-pop mt-4 text-center text-xs font-medium text-black/70" style={{ animationDelay: "0.3s" }}>
+          兩個人：大麥克＋中薯＋中杯可樂、麥香雞＋小杯可樂
+        </p>
 
+        <div className="mt-3 grid grid-cols-2 items-start gap-3">
+          <Receipt title="一般點法" total={usualTotal} base={LEFT_START} lines={usualLines.length}>
+            {receiptLines(usualLines, LEFT_START)}
+          </Receipt>
           <Receipt
             title="速算堡算過"
-            total={deTotal}
-            base={1.5}
+            total={smartTotal}
+            base={RIGHT_START}
+            lines={smartLines.length}
             highlight
             stamp={
               <div className="intro-stamp" aria-hidden>
-                省 ${saving}
+                省 ${introSaving}
               </div>
             }
           >
-            <Line delay={1.5} name="大麥克 DE 餐" price={deTotal} bold />
-            {["小薯", "6 塊雞塊", "可樂（中）"].map((name, i) => (
-              <Line
-                key={name}
-                delay={1.68 + i * 0.18}
-                name={`・${name}`}
-                note="含"
-              />
-            ))}
+            {receiptLines(smartLines, RIGHT_START)}
           </Receipt>
         </div>
 
-        <p
-          className="intro-pop mt-5 text-center text-sm font-medium"
-          style={{ animationDelay: "2.9s" }}
-        >
-          一樣的東西，換個點法就<b>省 NT$ {saving}</b>。
+        <p className="intro-pop mt-8 text-center text-sm font-medium" style={{ animationDelay: "3.1s" }}>
+          一樣吃得到，<b>省 NT$ {introSaving}</b>，中薯還升級成大薯！
           <br />
-          點你想吃的，速算堡幫你找出最省的組合。
+          點你想吃的，怎麼搭最省交給速算堡。
         </p>
 
-        <div
-          className="intro-pop mt-6 text-center"
-          style={{ animationDelay: "3.2s" }}
-        >
+        <div className="intro-pop mt-6 text-center" style={{ animationDelay: "3.4s" }}>
           <span className="intro-cta inline-block rounded-full bg-black px-6 py-3 text-base font-bold text-amber-300">
             點一下，換你省 →
           </span>
         </div>
 
-        <p
-          className="intro-pop mt-6 text-center text-xs text-black/60"
-          style={{ animationDelay: "3.2s" }}
-        >
-          非官方工具，價格以官方 App 為準（店內價格，資料更新：{menu.updatedAt}
-          ）
+        <p className="intro-pop mt-6 text-center text-xs text-black/60" style={{ animationDelay: "3.4s" }}>
+          非官方工具，價格以官方 App 為準（店內價格，甜心卡需持有；資料更新：{introUpdatedAt}）
         </p>
       </div>
     </div>
   );
 }
 
+/** 收據品項：主品項一行，內含品項縮排小字，依序印出 */
+function receiptLines(lines: ReceiptLine[], start: number) {
+  let i = 0;
+  return lines.flatMap((l) => [
+    <Line key={l.name} delay={start + i++ * STEP} name={l.name} price={l.price} />,
+    ...(l.includes ?? []).map((inc) => (
+      <Line key={`${l.name}-${inc}`} delay={start + i++ * STEP} name={`・${inc}`} note="含" />
+    )),
+  ]);
+}
+
 function Receipt({
   title,
   total,
   base,
+  lines,
   highlight,
   stamp,
   children,
@@ -149,6 +142,8 @@ function Receipt({
   title: string;
   total: number;
   base: number;
+  /** 品項行數，用來算合計出現的時間 */
+  lines: number;
   highlight?: boolean;
   stamp?: React.ReactNode;
   children: React.ReactNode;
@@ -169,7 +164,7 @@ function Receipt({
           className={`intro-pop mt-2 flex items-baseline justify-between border-t border-dashed border-zinc-300 pt-1.5 font-bold ${
             highlight ? "text-amber-700" : ""
           }`}
-          style={{ animationDelay: `${base + 0.75}s` }}
+          style={{ animationDelay: `${base + (lines + 2) * STEP}s` }}
         >
           <span className="text-xs">合計</span>
           <span className="text-xl tabular-nums">${total}</span>

@@ -7,5 +7,5 @@ export const INTRO_KEY = "order-optimizer:intro-seen";
  */
 export const introInitScript = `(function(){try{if(!localStorage.getItem(${JSON.stringify(INTRO_KEY)}))document.documentElement.dataset.intro="1"}catch(e){}})()`;
 
-/** 「這是什麼？」重新播放形象頁 */
+/** 點標題「速算堡」重新播放形象頁 */
 export const SHOW_INTRO_EVENT = "intro:show";
