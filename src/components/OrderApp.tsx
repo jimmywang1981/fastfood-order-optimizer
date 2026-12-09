@@ -16,8 +16,10 @@ import { deliveryMenu } from "@/data/menu-delivery";
 import { instoreMenu as menu } from "@/data/menu-instore";
 import { loadSolver, solveOrder } from "@/engine/solve";
 import { savingBucket, track } from "@/lib/analytics";
+import { feedbackEnabled } from "@/lib/feedback";
 import { SHOW_INTRO_EVENT } from "@/lib/intro";
 import type { Channel, Menu, OrderRequest, Plan } from "@/engine/types";
+import { FeedbackDialog } from "./FeedbackDialog";
 import { type CouponState, CouponSection, customDef, emptyCoupons, formReady, todayTW } from "./CouponSection";
 import { ItemPicker, defaultQty, itemOrder } from "./ItemPicker";
 import { type ScenarioId, type ScenarioResults, OrderDetail, PlanView, TimeoutNote } from "./PlanView";
@@ -131,6 +133,51 @@ const availableByChannel: Record<Channel, Set<string>> = {
 
 const ownedGroupsOf = (s: Settings) => ({ sweetheart: s.sweetheart && s.channel === "instore" ? 1 : 0 });
 
+/** 回報問題時附上的點餐內容（不含個人資料），方便重現問題 */
+function feedbackContext(o: {
+  mode: Mode;
+  wants: Wants;
+  settings: Settings;
+  coupons: CouponState;
+  budget: BudgetState;
+  results: ScenarioResults | null;
+  quick: QuickResult | null;
+  budgetPlan: Plan | null;
+}): string {
+  const { mode, wants, settings, coupons, budget } = o;
+  const lines = [
+    `模式：${MODES.find((m) => m.id === mode)!.label}｜${settings.channel === "delivery" ? "外送" : "店內"}${
+      settings.sweetheart && settings.channel === "instore" ? "｜有甜心卡" : ""
+    }${settings.allowSplit ? `｜可拆 ${settings.maxOrders} 張單` : ""}`,
+  ];
+  if (mode === "budget") {
+    lines.push(
+      `預算：${budget.limit} 元、${budget.people} 人${budget.needMain ? "、每人主餐" : ""}${budget.needDrink ? "、每人飲料" : ""}`,
+    );
+  } else {
+    const picked = [
+      ...wants.items.map((w) => `${itemName.get(w.itemId) ?? w.itemId}×${w.qty}`),
+      ...FOOD_GROUPS.filter((g) => (wants.anyOf[g.id] ?? 0) > 0).map((g) => `${g.anyLabel}×${wants.anyOf[g.id]}`),
+    ];
+    lines.push(`品項：${picked.join("、") || "（未選）"}`);
+  }
+  const titles = new Map(catalogCoupons(menu).map((d) => [d.id, d.title]));
+  const couponNames = [
+    ...Object.entries(coupons.catalog)
+      .filter(([, n]) => n > 0)
+      .map(([id, n]) => `${titles.get(id) ?? id}×${n}`),
+    ...coupons.custom.filter((c) => c.enabled && formReady(c.form)).map((c) => `自訂：${customDef(c).title}×${c.count}`),
+  ];
+  if (couponNames.length) lines.push(`優惠券：${couponNames.join("、")}`);
+  const total = (p?: Plan) => (p?.status === "optimal" ? `${p.total}` : p ? "算不出來" : "");
+  if (mode === "quick" && o.quick) lines.push(`結果：${total(o.quick.all)}（全部單點 ${total(o.quick.singles) || "—"}）`);
+  if (mode === "full" && o.results)
+    lines.push(`結果：全部用 ${total(o.results.all)}、只用套餐 ${total(o.results.meals) || "—"}、單點 ${total(o.results.singles) || "—"}`);
+  if (mode === "budget" && o.budgetPlan) lines.push(`結果：${total(o.budgetPlan)}`);
+  lines.push(`版本：${process.env.NEXT_PUBLIC_BUILD ?? "local"}｜資料：${menu.updatedAt}｜畫面寬 ${window.innerWidth}`);
+  return lines.join("\n");
+}
+
 /** 加上使用者勾選的 App 優惠券後的菜單 */
 function fullMenuOf(settings: Settings, coupons: CouponState): Menu {
   const today = todayTW();
@@ -209,6 +256,7 @@ export default function OrderApp() {
   const [budgetPlan, setBudgetPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [feedback, setFeedback] = useState(false);
 
   // 讀取／保存上次的輸入
   useEffect(() => {
@@ -779,7 +827,16 @@ export default function OrderApp() {
         </>
       )}
 
-      <p className="mt-10 text-center text-xs text-zinc-400">本站使用不含 Cookie 的匿名統計（Umami），只記錄使用次數與功能，不收集個人資料、品項或金額。</p>
+      {feedbackEnabled() && (
+        <p className="mt-10 text-center text-sm text-zinc-500">
+          價格不對、算得怪怪的，或有什麼建議？
+          <button className="ml-1 whitespace-nowrap font-medium text-amber-700 hover:underline" onClick={() => setFeedback(true)}>
+            回報問題 →
+          </button>
+        </p>
+      )}
+
+      <p className={`${feedbackEnabled() ? "mt-3" : "mt-10"} text-center text-xs text-zinc-400`}>本站使用不含 Cookie 的匿名統計（Umami），只記錄使用次數與功能，不收集個人資料、品項或金額。</p>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur">
         <button
@@ -792,6 +849,13 @@ export default function OrderApp() {
           {busy ? "計算中…" : mode === "budget" ? `用 ${budget.limit} 元算算看` : "算出最划算的點法"}
         </button>
       </div>
+
+      {feedback && (
+        <FeedbackDialog
+          context={feedbackContext({ mode, wants, settings, coupons, budget, results, quick, budgetPlan })}
+          onClose={() => setFeedback(false)}
+        />
+      )}
 
       {picking && (
         <ItemPicker
