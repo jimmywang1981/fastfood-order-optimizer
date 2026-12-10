@@ -106,7 +106,14 @@ function restoreBudget(saved: Partial<BudgetState>): BudgetState {
     exclude: Array.isArray(saved.exclude) ? saved.exclude.filter((x) => typeof x === "string") : [],
   };
 }
-const BUDGET_PRESETS = [100, 150, 200, 300, 500];
+/** 預算快選：外送每單另收服務費、也沒有 1+1，100 元連 1 人份都配不出來 */
+const BUDGET_PRESETS: Record<Channel, number[]> = {
+  instore: [100, 150, 200, 300, 500],
+  delivery: [150, 200, 300, 500, 800],
+};
+/** 切到外送時預算的下限 */
+const DELIVERY_MIN_BUDGET = 150;
+const DELIVERY_FEE = deliveryMenu.channels.delivery.feePerOrder;
 
 /** 預算模式失敗時的設定；need = 不限預算時最少要花多少（湊不出來時沒有） */
 type BudgetFail = BudgetState & { need?: number };
@@ -264,6 +271,8 @@ export default function OrderApp() {
   const [budgetPlan, setBudgetPlan] = useState<Plan | null>(null);
   /** 預算模式失敗時的說明：當時的設定與最少要多少錢 */
   const [budgetFail, setBudgetFail] = useState<BudgetFail | null>(null);
+  /** 切到外送時自動調高預算的提示 */
+  const [budgetNotice, setBudgetNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** 上一次送出統計的輸入；同樣的輸入連按好幾次只記一次 */
   const lastTracked = useRef("");
@@ -323,6 +332,16 @@ export default function OrderApp() {
   const changeBudget = (patch: Partial<BudgetState>) => {
     setBudget((b) => ({ ...b, ...patch }));
     setBudgetPlan(null);
+    setBudgetNotice(null);
+  };
+  const changeChannel = (next: Channel) => {
+    changeSettings({ channel: next });
+    if (next === "delivery" && budget.limit < DELIVERY_MIN_BUDGET) {
+      changeBudget({ limit: DELIVERY_MIN_BUDGET });
+      setBudgetNotice(`外送每單另收 ${DELIVERY_FEE} 元服務費，預算已調成 ${DELIVERY_MIN_BUDGET} 元。`);
+    } else {
+      setBudgetNotice(null);
+    }
   };
   const addItem = (itemId: string) => {
     changeWants((w) =>
@@ -523,7 +542,7 @@ export default function OrderApp() {
           className={`whitespace-nowrap rounded-full px-3 py-1 font-medium ${
             channel === id ? "bg-amber-400 text-black" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
           }`}
-          onClick={() => changeSettings({ channel: id })}
+          onClick={() => changeChannel(id)}
         >
           {label}
         </button>
@@ -807,7 +826,7 @@ export default function OrderApp() {
           <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
             <h2 className="text-base font-semibold text-zinc-900">預算多少？</h2>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {BUDGET_PRESETS.map((v) => (
+              {BUDGET_PRESETS[channel].map((v) => (
                 <button
                   key={v}
                   aria-pressed={budget.limit === v}
@@ -833,6 +852,13 @@ export default function OrderApp() {
                 元
               </label>
             </div>
+            {budgetNotice ? (
+              <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-900 ring-1 ring-amber-200">{budgetNotice}</p>
+            ) : (
+              channel === "delivery" && (
+                <p className="mt-2 text-xs text-zinc-500">外送預算包含每單 {DELIVERY_FEE} 元外送服務費。</p>
+              )
+            )}
             <div className="mt-4 flex items-center justify-between text-sm text-zinc-800">
               <span>幾個人吃</span>
               <QtyControl qty={budget.people} removable={false} min={1} max={10} onChange={(q) => changeBudget({ people: q })} />
