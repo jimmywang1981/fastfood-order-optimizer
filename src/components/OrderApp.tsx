@@ -1022,7 +1022,7 @@ function ZeroSavingTip({ channel, hasPerks, onOpen }: { channel: Channel; hasPer
       ) : (
         <p className="mt-1">
           {channel === "instore"
-            ? "沒開甜心卡和優惠券時，點 1～2 樣通常沒什麼好省。有 2026 甜心卡或 App 優惠券的話，"
+            ? "只點 1～2 樣時，單點常常就是最划算的。有 2026 甜心卡或 App 優惠券的話，"
             : "歡樂送沒有甜心卡和 1+1。有歡樂送優惠券的話，"}
           在上方「甜心卡、優惠券、拆單」打開後再算一次，可能還能再省。
           <button className="ml-1 whitespace-nowrap font-medium text-emerald-700 underline-offset-2 hover:underline" onClick={onOpen}>
