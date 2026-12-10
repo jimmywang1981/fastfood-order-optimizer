@@ -34,3 +34,21 @@ export function savingBucket(saving: number | undefined): string {
   if (saving <= 100) return "51-100";
   return "100+";
 }
+
+/** 預算模式失敗時的情境：每人預算區間、人數、必選條件、排除幾項（都分組，不送確切金額與品項） */
+export function budgetFailContext(b: {
+  limit: number;
+  people: number;
+  needMain: boolean;
+  needDrink: boolean;
+  exclude: string[];
+}): EventData {
+  const per = b.limit / Math.max(1, b.people);
+  const ex = b.exclude.length;
+  return {
+    perPerson: per <= 50 ? "≤50" : per <= 80 ? "51-80" : per <= 120 ? "81-120" : "121+",
+    people: b.people >= 4 ? "4+" : String(b.people),
+    need: [b.needMain ? "主餐" : "", b.needDrink ? "飲料" : ""].filter(Boolean).join("+") || "都不用",
+    excluded: ex === 0 ? "0" : ex <= 3 ? "1-3" : ex <= 9 ? "4-9" : "10+",
+  };
+}

@@ -15,7 +15,7 @@ import {
 import { deliveryMenu } from "@/data/menu-delivery";
 import { instoreMenu as menu } from "@/data/menu-instore";
 import { loadSolver, solveOrder } from "@/engine/solve";
-import { savingBucket, track } from "@/lib/analytics";
+import { budgetFailContext, savingBucket, track } from "@/lib/analytics";
 import { feedbackEnabled } from "@/lib/feedback";
 import { type Report, fixedUnnotified, markNotified } from "@/lib/reports";
 import { SHOW_INTRO_EVENT } from "@/lib/intro";
@@ -107,6 +107,12 @@ function restoreBudget(saved: Partial<BudgetState>): BudgetState {
   };
 }
 const BUDGET_PRESETS = [100, 150, 200, 300, 500];
+
+/** 預算模式失敗時的設定；need = 不限預算時最少要花多少（湊不出來時沒有） */
+type BudgetFail = BudgetState & { need?: number };
+
+/** 「計算中…」至少顯示的時間（毫秒） */
+const MIN_BUSY_MS = 400;
 
 interface QuickResult {
   all: Plan;
@@ -256,7 +262,11 @@ export default function OrderApp() {
   const [results, setResults] = useState<ScenarioResults | null>(null);
   const [quick, setQuick] = useState<QuickResult | null>(null);
   const [budgetPlan, setBudgetPlan] = useState<Plan | null>(null);
+  /** 預算模式失敗時的說明：當時的設定與最少要多少錢 */
+  const [budgetFail, setBudgetFail] = useState<BudgetFail | null>(null);
   const [busy, setBusy] = useState(false);
+  /** 上一次送出統計的輸入；同樣的輸入連按好幾次只記一次 */
+  const lastTracked = useRef("");
   const [loaded, setLoaded] = useState(false);
   const [feedback, setFeedback] = useState(false);
   /** 使用者回報過、已經修好的問題（打開時通知一次） */
@@ -382,14 +392,36 @@ export default function OrderApp() {
   }, [busy, results, quick, budgetPlan]);
 
   /** 計算結果的匿名統計：模式、點餐方式、省下金額區間、有沒有用甜心卡或優惠券（不送品項與金額） */
-  function trackCalc(m: Mode, saving: number | undefined, ok = true) {
+  function trackCalc(m: Mode, saving: number | undefined, ok = true, b: BudgetState = budget) {
+    const sig = JSON.stringify([m, channel, settings, coupons, m === "budget" ? b : wants]);
+    if (sig === lastTracked.current) return;
+    lastTracked.current = sig;
     const sweet = settings.sweetheart && channel === "instore";
     const perks = [sweet ? "甜心卡" : "", couponCount ? "優惠券" : ""].filter(Boolean).join("+") || "無";
-    track("calculate", { mode: m, channel, result: ok ? (m === "budget" ? "成功" : savingBucket(saving)) : "失敗", perks });
+    track("calculate", {
+      mode: m,
+      channel,
+      result: ok ? (m === "budget" ? "成功" : savingBucket(saving)) : "失敗",
+      perks,
+      // 預算模式失敗時多記當時的情境（分組過，不送確切金額與品項）
+      ...(m === "budget" && !ok ? budgetFailContext(b) : {}),
+    });
+  }
+
+  /** 開始計算；回傳開始時間給 endBusy */
+  function startBusy() {
+    setBusy(true);
+    return performance.now();
+  }
+  /** 「計算中…」至少顯示一下：失敗很快就回來時，連按才看得出有反應 */
+  async function endBusy(started: number) {
+    const left = MIN_BUSY_MS - (performance.now() - started);
+    if (left > 0) await new Promise((r) => setTimeout(r, left));
+    setBusy(false);
   }
 
   async function calculate() {
-    setBusy(true);
+    const started = startBusy();
     try {
       await nextFrame(); // 先讓按鈕顯示「計算中」，求解會占住主執行緒
       const base = requestOf(wants, settings);
@@ -413,12 +445,12 @@ export default function OrderApp() {
         if (id === "singles") trackCalc("full", plan.status === "optimal" ? plan.total - all.total : undefined);
       }
     } finally {
-      setBusy(false);
+      await endBusy(started);
     }
   }
 
   async function calculateQuick() {
-    setBusy(true);
+    const started = startBusy();
     try {
       await nextFrame();
       const base = requestOf(wants, settings);
@@ -431,16 +463,17 @@ export default function OrderApp() {
       setQuick({ all, singles });
       trackCalc("quick", singles.status === "optimal" ? singles.total - all.total : undefined);
     } finally {
-      setBusy(false);
+      await endBusy(started);
     }
   }
 
-  async function calculateBudget() {
-    setBusy(true);
+  /** b：要用的預算設定（失敗提示的「改用 X 元」會直接帶新的預算進來） */
+  async function calculateBudget(b: BudgetState = budget) {
+    const started = startBusy();
     try {
       await nextFrame();
-      const n = budget.people;
-      const plan = await solveOrder(fullMenuOf(settings, coupons), {
+      const n = b.people;
+      const req: OrderRequest = {
         channel,
         period: "regular",
         people: [
@@ -448,22 +481,30 @@ export default function OrderApp() {
             id: "all",
             name: "全部",
             wants: [
-              ...(budget.needMain ? [{ acceptable: mainIds.filter((id) => !budget.exclude.includes(id)), qty: n }] : []),
-              ...(budget.needDrink ? [{ acceptable: anyDrinkIds.filter((id) => !budget.exclude.includes(id)), qty: n }] : []),
+              ...(b.needMain ? [{ acceptable: mainIds.filter((id) => !b.exclude.includes(id)), qty: n }] : []),
+              ...(b.needDrink ? [{ acceptable: anyDrinkIds.filter((id) => !b.exclude.includes(id)), qty: n }] : []),
             ],
           },
         ],
         allowSplit: settings.allowSplit,
         maxOrders: settings.maxOrders,
         ownedGroups: ownedGroupsOf(settings),
-        budget: { limit: budget.limit, value: itemValues(channel) },
-        supplyCaps: budgetCaps(n, budget.exclude),
-      });
+        supplyCaps: budgetCaps(n, b.exclude),
+      };
+      const menuNow = fullMenuOf(settings, coupons);
+      const plan = await solveOrder(menuNow, { ...req, budget: { limit: b.limit, value: itemValues(channel) } });
+      let fail: BudgetFail | null = null;
+      if (plan.status === "infeasible") {
+        // 不限預算再算一次最低價，告訴使用者至少要多少錢
+        const cheapest = b.needMain || b.needDrink ? await solveOrder(menuNow, req) : null;
+        fail = { ...b, need: cheapest?.status === "optimal" ? cheapest.total : undefined };
+      }
+      setBudgetFail(fail);
       setBudgetPlan(plan);
       scrollToResult();
-      trackCalc("budget", undefined, plan.status === "optimal");
+      trackCalc("budget", undefined, plan.status === "optimal", b);
     } finally {
-      setBusy(false);
+      await endBusy(started);
     }
   }
 
@@ -841,7 +882,17 @@ export default function OrderApp() {
           </section>
           {budgetPlan && (
             <div id="result" className="mt-6">
-              <BudgetResultView plan={budgetPlan} limit={budget.limit} channel={channel} />
+              {budgetPlan.status !== "optimal" && budgetFail ? (
+                <BudgetFailView
+                  fail={budgetFail}
+                  onRaise={(limit) => {
+                    changeBudget({ limit });
+                    calculateBudget({ ...budget, limit });
+                  }}
+                />
+              ) : (
+                <BudgetResultView plan={budgetPlan} limit={budget.limit} channel={channel} />
+              )}
             </div>
           )}
         </>
@@ -903,7 +954,7 @@ export default function OrderApp() {
           className="mx-auto flex w-full max-w-xl items-center justify-center gap-2 rounded-xl bg-amber-400 py-3 text-base font-bold text-black disabled:opacity-40"
           disabled={busy || (mode === "budget" ? budget.limit <= 0 : !hasWants)}
           aria-busy={busy}
-          onClick={mode === "full" ? calculate : mode === "quick" ? calculateQuick : calculateBudget}
+          onClick={() => (mode === "full" ? calculate() : mode === "quick" ? calculateQuick() : calculateBudget())}
         >
           {busy && <Spinner />}
           {busy ? "計算中…" : mode === "budget" ? `用 ${budget.limit} 元算算看` : "算出最划算的點法"}
@@ -1064,6 +1115,39 @@ function QuickResultView({ result, onFull, tip }: { result: QuickResult; onFull:
       <button className="w-full text-center text-xs text-amber-700 hover:underline" onClick={onFull}>
         想比較只用套餐、全部單點的差別？切到完整模式 →
       </button>
+    </div>
+  );
+}
+
+function BudgetFailView({ fail, onRaise }: { fail: BudgetFail; onRaise: (limit: number) => void }) {
+  const want = [fail.needMain && "主餐", fail.needDrink && "飲料"].filter(Boolean).join("＋");
+  const tips = [
+    fail.people > 1 && "減少人數",
+    fail.needDrink && "取消「每人一定要有一杯飲料」",
+    fail.needMain && "取消「每人一定要有一份主餐」",
+    fail.exclude.length > 0 && `少排除一些品項（目前排除 ${fail.exclude.length} 項）`,
+  ].filter(Boolean);
+  return (
+    <div className="rounded-2xl bg-red-50 p-4 text-sm text-red-700 ring-1 ring-red-200">
+      {fail.need !== undefined ? (
+        <>
+          <p className="font-medium">
+            {fail.limit} 元不夠配出 {fail.people} 人份的{want}，最少要 {fail.need} 元。
+          </p>
+          <button
+            className="mt-3 rounded-full bg-amber-400 px-4 py-1.5 font-semibold text-black hover:bg-amber-300"
+            onClick={() => onRaise(fail.need!)}
+          >
+            改用 {fail.need} 元算算看
+          </button>
+          {tips.length > 0 && <p className="mt-3">或是：{tips.join("、")}。</p>}
+        </>
+      ) : (
+        <>
+          <p className="font-medium">排除的品項太多，找不到可以配的{want || "餐點"}。</p>
+          <p className="mt-1">試試少勾幾個「不想吃的」{fail.people > 1 ? "，或減少人數" : ""}。</p>
+        </>
+      )}
     </div>
   );
 }
