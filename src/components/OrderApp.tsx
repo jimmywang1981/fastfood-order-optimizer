@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { catalogCoupons, withCoupons } from "@/data/coupons";
 import {
   BUDGET_LIMITS_TEXT,
@@ -248,6 +248,7 @@ export default function OrderApp() {
   /** 畫面上用的「最近選過」：進入快速模式時才更新，選的當下按鈕不會跳位置 */
   const [recentView, setRecentView] = useState<string[]>([]);
   const [moreSettings, setMoreSettings] = useState(false);
+  const settingsRef = useRef<HTMLElement>(null);
   const [picking, setPicking] = useState(false);
   /** 這次打開挑選視窗新加的品項；關閉後短暫亮起，提示可以調數量 */
   const [addedInPicker, setAddedInPicker] = useState<string[]>([]);
@@ -499,6 +500,25 @@ export default function OrderApp() {
     .filter(Boolean)
     .join("・");
 
+  /** 算出來和全部單點同價時，提醒可以開甜心卡或優惠券 */
+  const openSettings = () => {
+    setMoreSettings(true);
+    track("zero_tip_open");
+    requestAnimationFrame(() => settingsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const zeroTip = (
+    <ZeroSavingTip
+      channel={channel}
+      hasPerks={(settings.sweetheart && channel === "instore") || couponCount > 0}
+      onOpen={openSettings}
+    />
+  );
+  const noSaving = (r: { all: Plan; singles?: Plan } | null) =>
+    !!r &&
+    r.all.status === "optimal" &&
+    r.singles?.status === "optimal" &&
+    r.singles.total - r.all.total <= 0;
+
   const settingsBody = (
     <>
       <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">
@@ -671,7 +691,7 @@ export default function OrderApp() {
         {modeInfo.hint}
       </p>
 
-      <section className="mb-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
+      <section ref={settingsRef} className="mb-4 scroll-mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
         {channelRow}
         {channel === "delivery" && (
           <p className="mt-2 text-xs text-zinc-500">
@@ -735,7 +755,7 @@ export default function OrderApp() {
           </section>
           {quick && (
             <div id="result" className="mt-6">
-              <QuickResultView result={quick} onFull={() => setMode("full")} />
+              <QuickResultView result={quick} onFull={() => setMode("full")} tip={noSaving(quick) ? zeroTip : null} />
             </div>
           )}
         </>
@@ -857,6 +877,7 @@ export default function OrderApp() {
           </section>
           {results && (
             <div id="result" className="mt-6">
+              {noSaving(results) && <div className="mb-3">{zeroTip}</div>}
               <PlanView results={results} itemName={itemName} />
             </div>
           )}
@@ -992,7 +1013,28 @@ function Spinner() {
   );
 }
 
-function QuickResultView({ result, onFull }: { result: QuickResult; onFull: () => void }) {
+function ZeroSavingTip({ channel, hasPerks, onOpen }: { channel: Channel; hasPerks: boolean; onOpen: () => void }) {
+  return (
+    <div className="rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900 ring-1 ring-emerald-200">
+      <p className="font-medium">你的點法已經是最省的了 👍</p>
+      {hasPerks ? (
+        <p className="mt-1">這次點的東西剛好用不到甜心卡或優惠券，直接照上面點就好。</p>
+      ) : (
+        <p className="mt-1">
+          {channel === "instore"
+            ? "沒開甜心卡和優惠券時，點 1～2 樣通常沒什麼好省。有 2026 甜心卡或 App 優惠券的話，"
+            : "歡樂送沒有甜心卡和 1+1。有歡樂送優惠券的話，"}
+          在上方「甜心卡、優惠券、拆單」打開後再算一次，可能還能再省。
+          <button className="ml-1 whitespace-nowrap font-medium text-emerald-700 underline-offset-2 hover:underline" onClick={onOpen}>
+            打開設定 ↑
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function QuickResultView({ result, onFull, tip }: { result: QuickResult; onFull: () => void; tip: ReactNode }) {
   const { all, singles } = result;
   if (all.status !== "optimal") return <div className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{all.message}</div>;
   const saving = singles?.status === "optimal" ? singles.total - all.total : undefined;
@@ -1017,6 +1059,7 @@ function QuickResultView({ result, onFull }: { result: QuickResult; onFull: () =
           )}
         </div>
       </div>
+      {tip}
       <OrderDetail plan={all} itemName={itemName} />
       <button className="w-full text-center text-xs text-amber-700 hover:underline" onClick={onFull}>
         想比較只用套餐、全部單點的差別？切到完整模式 →

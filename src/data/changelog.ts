@@ -14,6 +14,7 @@ export interface ChangeEntry {
 }
 
 export const changelog: ChangeEntry[] = [
+  { date: "2026-12-10", text: "算出來和全部單點同價時，會提醒可以打開甜心卡、優惠券再算一次。" },
   { date: "2026-12-09", text: "有新版本時會跳出提示，點「更新」就換新版（加到主畫面的 App 不用再關掉重開）。" },
   { date: "2026-12-09", text: "新增「回報問題」：修好後打開速算堡會通知你，也會寫在這裡。" },
   { date: "2026-12-09", text: "新增分享預覽圖，貼到 LINE、Facebook 會顯示速算堡卡片。" },
