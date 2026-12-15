@@ -260,7 +260,6 @@ export default function OrderApp() {
   const [recent, setRecent] = useState<string[]>([]);
   /** 畫面上用的「最近選過」：進入快速模式時才更新，選的當下按鈕不會跳位置 */
   const [recentView, setRecentView] = useState<string[]>([]);
-  const [moreSettings, setMoreSettings] = useState(false);
   const settingsRef = useRef<HTMLElement>(null);
   const [picking, setPicking] = useState(false);
   /** 這次打開挑選視窗新加的品項；關閉後短暫亮起，提示可以調數量 */
@@ -552,17 +551,9 @@ export default function OrderApp() {
 
   const couponCount =
     Object.values(coupons.catalog).filter((n) => n > 0).length + coupons.custom.filter((c) => c.enabled).length;
-  const settingsSummary = [
-    settings.sweetheart && channel === "instore" ? "有甜心卡" : null,
-    couponCount ? `${couponCount} 張優惠券` : null,
-    settings.allowSplit ? `可拆 ${settings.maxOrders} 張單` : null,
-  ]
-    .filter(Boolean)
-    .join("・");
 
   /** 算出來和全部單點同價時，提醒可以開甜心卡或優惠券 */
   const openSettings = () => {
-    setMoreSettings(true);
     track("zero_tip_open");
     requestAnimationFrame(() => settingsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
@@ -581,6 +572,21 @@ export default function OrderApp() {
 
   const settingsBody = (
     <>
+      <label className={`mt-3 flex items-center gap-2 text-sm ${channel === "delivery" ? "text-zinc-400" : "text-zinc-700"}`}>
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-amber-500"
+          disabled={channel === "delivery"}
+          checked={settings.sweetheart}
+          onChange={(e) => changeSettings({ sweetheart: e.target.checked })}
+        />
+        我有 2026 甜心卡（買 A 送 B）{channel === "delivery" && "：歡樂送不適用"}
+      </label>
+      {settings.sweetheart && channel === "instore" && (
+        <p className="mt-1 pl-6 text-xs text-zinc-400">
+          同一組 A＋B 每張單限用一次，不同組合可以同單；限單點，不能和 App 優惠券同單，不適用歡樂送。
+        </p>
+      )}
       <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">
         <input
           type="checkbox"
@@ -603,21 +609,6 @@ export default function OrderApp() {
           </select>
         )}
       </label>
-      <label className={`mt-3 flex items-center gap-2 text-sm ${channel === "delivery" ? "text-zinc-400" : "text-zinc-700"}`}>
-        <input
-          type="checkbox"
-          className="h-4 w-4 accent-amber-500"
-          disabled={channel === "delivery"}
-          checked={settings.sweetheart}
-          onChange={(e) => changeSettings({ sweetheart: e.target.checked })}
-        />
-        我有 2026 甜心卡（買 A 送 B）{channel === "delivery" && "：歡樂送不適用"}
-      </label>
-      {settings.sweetheart && channel === "instore" && (
-        <p className="mt-1 pl-6 text-xs text-zinc-400">
-          同一組 A＋B 每張單限用一次，不同組合可以同單；限單點，不能和 App 優惠券同單，不適用歡樂送。
-        </p>
-      )}
       <CouponSection
         channel={channel}
         value={coupons}
@@ -758,20 +749,7 @@ export default function OrderApp() {
             外送價和店內不同；每張單另收外送服務費 39 元、無最低消費（以結帳頁為準）。外送沒有 1+1、甜心卡、分享盒飲料買一送一。
           </p>
         )}
-        <button
-          className="mt-3 flex w-full items-center justify-between text-left text-sm text-zinc-600"
-          aria-expanded={moreSettings}
-          onClick={() => setMoreSettings((v) => !v)}
-        >
-          <span>
-            甜心卡、優惠券、拆單
-            {settingsSummary && <span className="ml-1 text-amber-700">（{settingsSummary}）</span>}
-          </span>
-          <span aria-hidden className="text-zinc-400">
-            {moreSettings ? "收起 ▴" : "設定 ▾"}
-          </span>
-        </button>
-        {moreSettings && settingsBody}
+        {settingsBody}
       </section>
 
       {mode === "quick" && (
@@ -1101,9 +1079,9 @@ function ZeroSavingTip({ channel, hasPerks, onOpen }: { channel: Channel; hasPer
           {channel === "instore"
             ? "只點 1～2 樣時，單點常常就是最划算的。有 2026 甜心卡或 App 優惠券的話，"
             : "歡樂送沒有甜心卡和 1+1。有歡樂送優惠券的話，"}
-          在上方「甜心卡、優惠券、拆單」打開後再算一次，可能還能再省。
+          在上方勾選甜心卡或加入優惠券後再算一次，可能還能再省。
           <button className="ml-1 whitespace-nowrap font-medium text-emerald-700 underline-offset-2 hover:underline" onClick={onOpen}>
-            打開設定 ↑
+            到設定 ↑
           </button>
         </p>
       )}
