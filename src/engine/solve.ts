@@ -339,7 +339,7 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
   let sol;
   try {
     // 預算模式關掉 presolve：實測 presolve 會花掉好幾秒，關掉後同樣的最佳解只要零點幾秒
-    sol = highs.solve(lp, { time_limit: 10, ...(req.budget ? { presolve: "off" } : {}) });
+    sol = highs.solve(lp, { time_limit: req.timeLimit ?? 10, ...(req.budget ? { presolve: "off" } : {}) });
   } catch (e) {
     return empty("error", `求解失敗：${(e as Error).message}`);
   }

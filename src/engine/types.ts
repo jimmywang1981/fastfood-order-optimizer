@@ -154,6 +154,8 @@ export interface OrderRequest {
   budget?: { limit: number; value: Record<string, number> };
   /** 拿到的品項數量上限：items 的數量 × 權重（未指定為 1）合計 ≤ max */
   supplyCaps?: { items: string[]; max: number; weight?: Record<string, number> }[];
+  /** 求解時間上限（秒），預設 10 */
+  timeLimit?: number;
 }
 
 export interface OrderLine {

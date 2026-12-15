@@ -120,6 +120,10 @@ type BudgetFail = BudgetState & { need?: number };
 
 /** 「計算中…」至少顯示的時間（毫秒） */
 const MIN_BUSY_MS = 400;
+/** 有甜心卡至少能再省這麼多才提示 */
+const SWEET_HINT_MIN = 20;
+/** 甜心卡提示的計算時間上限（秒）；主要結果已經顯示，不值得等太久 */
+const SWEET_HINT_TIME_LIMIT = 3;
 
 interface QuickResult {
   all: Plan;
@@ -273,6 +277,12 @@ export default function OrderApp() {
   /** 切到外送時自動調高預算的提示 */
   const [budgetNotice, setBudgetNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** 沒勾甜心卡時，另外算「有甜心卡可以再省多少」的結果 */
+  const [sweetHint, setSweetHint] = useState<{ mode: Mode; saving: number } | null>(null);
+  /** 每次計算或改輸入就加一；背景算完時用來判斷結果是不是過期了 */
+  const calcRun = useRef(0);
+  /** 按「我有甜心卡，幫我重算」後，等設定更新完再重算 */
+  const recalcPending = useRef(false);
   /** 上一次送出統計的輸入；同樣的輸入連按好幾次只記一次 */
   const lastTracked = useRef("");
   const [loaded, setLoaded] = useState(false);
@@ -317,13 +327,19 @@ export default function OrderApp() {
     if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify({ wants, settings, coupons, mode, budget, recent }));
   }, [wants, settings, coupons, mode, budget, recent, loaded]);
 
+  const clearSweetHint = () => {
+    calcRun.current++;
+    setSweetHint(null);
+  };
   const changeWants = (fn: (w: Wants) => Wants) => {
     setWants(fn);
+    clearSweetHint();
     setResults(null);
     setQuick(null);
   };
   const changeSettings = (patch: Partial<Settings>) => {
     setSettings((s) => ({ ...s, ...patch }));
+    clearSweetHint();
     setResults(null);
     setQuick(null);
     setBudgetPlan(null);
@@ -438,7 +454,40 @@ export default function OrderApp() {
     setBusy(false);
   }
 
+  /**
+   * 沒勾甜心卡（店內）時，多算一次「有甜心卡」的情況；能再省 SWEET_HINT_MIN 元以上才提示。
+   * 主要結果已經先顯示，這次計算時間上限較短，算不出來就不提示。
+   */
+  async function checkSweetHint(m: Mode, base: OrderRequest, all: Plan, run: number) {
+    if (channel !== "instore" || settings.sweetheart || all.status !== "optimal" || all.message) return;
+    await nextFrame();
+    const plan = await solveOrder(fullMenuOf({ ...settings, sweetheart: true }, coupons), {
+      ...base,
+      ownedGroups: { sweetheart: 1 },
+      timeLimit: SWEET_HINT_TIME_LIMIT,
+    });
+    if (run !== calcRun.current || plan.status !== "optimal") return;
+    const saving = all.total - plan.total;
+    if (saving < SWEET_HINT_MIN) return;
+    setSweetHint({ mode: m, saving });
+    track("sweet_hint", { saving: savingBucket(saving) });
+  }
+  const applySweetheart = () => {
+    track("sweet_hint_apply");
+    recalcPending.current = true;
+    changeSettings({ sweetheart: true });
+  };
+  useEffect(() => {
+    if (!recalcPending.current) return;
+    recalcPending.current = false;
+    if (mode === "quick") calculateQuick();
+    else if (mode === "full") calculate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在按下重算、設定更新後跑一次
+  }, [settings]);
+
   async function calculate() {
+    const run = ++calcRun.current;
+    setSweetHint(null);
     const started = startBusy();
     try {
       await nextFrame(); // 先讓按鈕顯示「計算中」，求解會占住主執行緒
@@ -462,12 +511,15 @@ export default function OrderApp() {
         setResults((r) => (r ? { ...r, [id]: plan } : r));
         if (id === "singles") trackCalc("full", plan.status === "optimal" ? plan.total - all.total : undefined);
       }
+      await checkSweetHint("full", base, all, run);
     } finally {
       await endBusy(started);
     }
   }
 
   async function calculateQuick() {
+    const run = ++calcRun.current;
+    setSweetHint(null);
     const started = startBusy();
     try {
       await nextFrame();
@@ -480,6 +532,7 @@ export default function OrderApp() {
       const singles = await solveOrder(menus[channel], { ...base, allowedKinds: ["single"], exactItems: true });
       setQuick({ all, singles });
       trackCalc("quick", singles.status === "optimal" ? singles.total - all.total : undefined);
+      await checkSweetHint("quick", base, all, run);
     } finally {
       await endBusy(started);
     }
@@ -569,6 +622,14 @@ export default function OrderApp() {
     r.all.status === "optimal" &&
     r.singles?.status === "optimal" &&
     r.singles.total - r.all.total <= 0;
+  /** 結果上方的提示：有甜心卡能再省就提示甜心卡，否則省 0 元時提示可以開設定 */
+  const tipFor = (m: Mode, r: { all: Plan; singles?: Plan } | null) =>
+    sweetHint?.mode === m ? (
+      <SweetheartHint saving={sweetHint.saving} onApply={applySweetheart} />
+    ) : noSaving(r) ? (
+      zeroTip
+    ) : null;
+  const fullTip = tipFor("full", results);
 
   const settingsBody = (
     <>
@@ -614,6 +675,7 @@ export default function OrderApp() {
         value={coupons}
         onChange={(next) => {
           setCoupons(next);
+          clearSweetHint();
           setResults(null);
           setQuick(null);
           setBudgetPlan(null);
@@ -793,7 +855,7 @@ export default function OrderApp() {
           </section>
           {quick && (
             <div id="result" className="mt-6">
-              <QuickResultView result={quick} onFull={() => setMode("full")} tip={noSaving(quick) ? zeroTip : null} />
+              <QuickResultView result={quick} onFull={() => setMode("full")} tip={tipFor("quick", quick)} />
             </div>
           )}
         </>
@@ -932,7 +994,7 @@ export default function OrderApp() {
           </section>
           {results && (
             <div id="result" className="mt-6">
-              {noSaving(results) && <div className="mb-3">{zeroTip}</div>}
+              {fullTip && <div className="mb-3">{fullTip}</div>}
               <PlanView results={results} itemName={itemName} />
             </div>
           )}
@@ -1085,6 +1147,21 @@ function ZeroSavingTip({ channel, hasPerks, onOpen }: { channel: Channel; hasPer
           </button>
         </p>
       )}
+    </div>
+  );
+}
+
+function SweetheartHint({ saving, onApply }: { saving: number; onApply: () => void }) {
+  return (
+    <div className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
+      <p className="font-medium">如果有 2026 甜心卡，這單還能再省 NT$ {saving}</p>
+      <p className="mt-1 text-xs text-amber-800">甜心卡要另外購買（買 A 送 B）。沒有卡的話，照下面點就是最省的。</p>
+      <button
+        className="mt-2 rounded-full bg-amber-500 px-3 py-1 text-xs font-semibold text-zinc-900 hover:bg-amber-400"
+        onClick={onApply}
+      >
+        我有甜心卡，幫我重算
+      </button>
     </div>
   );
 }
