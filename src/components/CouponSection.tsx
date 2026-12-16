@@ -250,13 +250,15 @@ export function CouponSection({
           title={itemTarget.form.type === "combo" ? "組合內容" : "送什麼？"}
           selected={new Map(itemTarget.form.items.map((i) => [i.itemId, i.qty]))}
           onPick={(itemId) => {
-            const step = itemId === "nugget" ? 6 : 1;
+            // 優惠券送的雞塊常見 4 塊，所以從 4 塊起，之後每點一下加 2 塊（4→6→8→10）
+            const step = itemId === "nugget" ? 2 : 1;
+            const first = itemId === "nugget" ? 4 : defaultQty(itemId);
             const items = itemTarget.form.items;
             const existing = items.find((i) => i.itemId === itemId);
             setForm(itemTarget.id, {
               items: existing
                 ? items.map((i) => (i.itemId === itemId ? { ...i, qty: i.qty + step } : i))
-                : [...items, { itemId, qty: defaultQty(itemId) }],
+                : [...items, { itemId, qty: first }],
             });
           }}
           onClose={() => setItemPickerFor(null)}
