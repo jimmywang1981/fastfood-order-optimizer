@@ -195,7 +195,13 @@ export function describeRule(menu: Menu, r: CouponRule): string {
   const name = new Map(menu.items.map((i) => [i.id, i.name]));
   const offerName = new Map(menu.offers.map((o) => [o.id, o.name]));
   const list = (items: ItemQty[]) =>
-    items.map((i) => `${name.get(i.itemId) ?? i.itemId}${i.qty > 1 ? ` ×${i.qty}` : ""}`).join("＋") || "（未選）";
+    items
+      .map((i) => {
+        const n = name.get(i.itemId) ?? i.itemId;
+        // 以「塊」計算的品項 1 塊也顯示數量
+        return `${n}${i.qty > 1 || n.includes("（塊）") ? ` ×${i.qty}` : ""}`;
+      })
+      .join("＋") || "（未選）";
   switch (r.type) {
     case "gift":
       return `單筆滿 $${r.minSpend} 送 ${list(r.items)}`;

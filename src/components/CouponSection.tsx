@@ -250,9 +250,10 @@ export function CouponSection({
           title={itemTarget.form.type === "combo" ? "組合內容" : "送什麼？"}
           selected={new Map(itemTarget.form.items.map((i) => [i.itemId, i.qty]))}
           onPick={(itemId) => {
-            // 優惠券送的雞塊常見 4 塊，所以從 4 塊起，之後每點一下加 2 塊（4→6→8→10）
+            // 優惠券送的雞塊常見 4 塊，所以從 4 塊起，之後每點一下加 2 塊（4→6→8→10）；
+            // 送麥脆雞常見 1 塊，所以從 1 塊起，之後每點一下加 1 塊
             const step = itemId === "nugget" ? 2 : 1;
-            const first = itemId === "nugget" ? 4 : defaultQty(itemId);
+            const first = itemId === "nugget" ? 4 : itemId.startsWith("crispy") ? 1 : defaultQty(itemId);
             const items = itemTarget.form.items;
             const existing = items.find((i) => i.itemId === itemId);
             setForm(itemTarget.id, {
@@ -329,7 +330,8 @@ function CustomCouponCard({
   const itemChips = chips(
     f.items.map((i) => ({
       key: i.itemId,
-      label: `${itemName.get(i.itemId)}${i.qty > 1 ? ` ×${i.qty}` : ""}`,
+      // 以「塊」計算的品項（雞塊、雞腿、雞翅）1 塊也要顯示數量，不然看不出是幾塊
+      label: `${itemName.get(i.itemId)}${i.qty > 1 || itemName.get(i.itemId)?.includes("（塊）") ? ` ×${i.qty}` : ""}`,
       onRemove: () => onForm({ items: f.items.filter((x) => x.itemId !== i.itemId) }),
     })),
     onPickItems,
