@@ -263,7 +263,6 @@ export const deliveryMenu: Menu = {
     instore: { feePerOrder: 0, minOrder: 0 },
     delivery: { feePerOrder: 39, minOrder: 0 },
   },
-  groups: [{ id: "app_coupon", maxPerOrder: 1 }],
   items,
   offers: [...mealOffers, ...singleOffers, ...shareMealOffers, ...comboOffers, ...happyMealOffers],
 };

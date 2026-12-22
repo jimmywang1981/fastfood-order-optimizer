@@ -645,7 +645,7 @@ export default function OrderApp() {
       </label>
       {settings.sweetheart && channel === "instore" && (
         <p className="mt-1 pl-6 text-xs text-zinc-400">
-          同一組 A＋B 每張單限用一次，不同組合可以同單；限單點，不能和 App 優惠券同單，不適用歡樂送。
+          同一組 A＋B 每張單限用一次，不同組合可以同單；限單點，可以和 App 優惠券同單，不適用歡樂送。
         </p>
       )}
       <label className="mt-3 flex items-center gap-2 text-sm text-zinc-700">

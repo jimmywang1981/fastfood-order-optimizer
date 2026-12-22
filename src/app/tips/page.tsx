@@ -217,7 +217,7 @@ export default function TipsPage() {
           <Rule n={6} title="有甜心卡：買本來就要的 A，送最貴的 B">
             <p>A 區照單點價算，所以要單點，不要包在套餐裡。B 區的單點價值：</p>
             <Table head={["送", "單點價"]} rows={sweetB.map(([name, p]) => [name, p])} />
-            <p>同一組 A＋B 每張單限用一次；不同組合可以同單多組。不能和 App 優惠券同單。</p>
+            <p>同一組 A＋B 每張單限用一次；不同組合可以同單多組，也可以和 App 優惠券同單（但金額不計入滿額券的門檻）。</p>
           </Rule>
 
           <Rule n={7} title="其他">

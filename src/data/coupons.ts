@@ -4,7 +4,9 @@ import type { Channel, GroupRule, ItemQty, Menu, Offer, Slot } from "@/engine/ty
  * App 優惠券的通用定義。常見券清單與使用者自訂範本都用這個格式，
  * 再由 couponOffers() 依菜單展開成可計算的 Offer。
  *
- * 共同規則（使用者確認）：每張單限用 1 張 App 優惠券；不能和甜心卡同單。
+ * 共同規則（使用者 2026-12-22 用 App 實測）：
+ * - 不同的券可以同單，也可以和甜心卡同單；同一張券每單限用 1 張（官方 FAQ：每券限兌換一次）。
+ * - 滿額券的門檻不能計入其他優惠的金額；多張滿額券的門檻要分別滿足（官方優惠券頁）。
  */
 export type CouponRule =
   /** 單筆滿額送：滿 minSpend 元送 items */
@@ -127,7 +129,8 @@ export function couponOffers(
   const groupId = `cp_${def.id}`;
   const base = {
     kind: "app_coupon" as const,
-    group: ["app_coupon", groupId],
+    group: groupId,
+    notCountedForMinSpend: true,
     periods: ["regular" as const],
   };
   const byId = new Map(menu.offers.map((o) => [o.id, o]));
@@ -171,7 +174,7 @@ export function couponOffers(
       }
     }
   }
-  return { offers, group: { id: groupId, maxTotal: count } };
+  return { offers, group: { id: groupId, maxPerOrder: 1, maxTotal: count } };
 }
 
 /** 把選用的優惠券加進菜單 */

@@ -159,8 +159,6 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
     if (k > 0) addRow([[1, `u_${k - 1}`], [-1, u]], ">=", 0); // 打破對稱
 
     const subtotal: [number, string][] = [];
-    /** 每個 offer 自己貢獻的金額項（算消費門檻時要排除自己） */
-    const ownSpend = new Map<number, Set<string>>();
     /** 不計入消費門檻的金額項 */
     const notCounted = new Set<string>();
     const groupTerms = new Map<string, [number, string][]>();
@@ -172,9 +170,8 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
       objective.push([price + EPS_LINE, n]);
       subtotal.push([price, n]);
       cost.push([price, n]);
-      const mine = new Set<string>([n]);
-      ownSpend.set(oi, mine);
-      if (o.notCountedForMinSpend) notCounted.add(n);
+      const excluded = o.notCountedForMinSpend || o.minSpend !== undefined;
+      if (excluded) notCounted.add(n);
       // 預算模式：份數不可能超過「預算 ÷ 單價」，縮小上限能大幅加快求解
       const byBudget = req.budget && price > 0 ? Math.floor(req.budget.limit / price) : Infinity;
       const bigM = Math.min(o.maxPerOrder ?? 50, byBudget);
@@ -196,8 +193,7 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
             objective.push([opt.extra, s]);
             subtotal.push([opt.extra, s]);
             cost.push([opt.extra, s]);
-            mine.add(s);
-            if (o.notCountedForMinSpend) notCounted.add(s);
+            if (excluded) notCounted.add(s);
           }
           if (slot.maxPerOptionPerOrder !== undefined) bounds.push(`0 <= ${s} <= ${slot.maxPerOptionPerOrder}`);
           for (const it of opt.items) addSupply(it.itemId, it.qty, s);
@@ -221,32 +217,11 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
       if (terms && g.maxPerOrder !== undefined) addRow(terms, "<=", g.maxPerOrder);
     }
 
-    // 互斥群組：同一張單只能用其中一邊
-    const groupUsed = (id: string) => {
-      const terms = groupTerms.get(id);
-      if (!terms) return null;
-      const y = `y_${id}_${k}`;
-      if (!binaries.includes(y)) {
-        binaries.push(y);
-        addRow([...terms, [-50, y]], "<=", 0);
-      }
-      return y;
-    };
-    for (const g of menu.groups ?? []) {
-      for (const other of g.excludes ?? []) {
-        const a = groupUsed(g.id);
-        const b = groupUsed(other);
-        if (a && b) addRow([[1, a], [1, b]], "<=", 1);
-      }
+    // 消費門檻：同單可計入的金額 ≥ 各張滿額券門檻的加總（門檻各自獨立，同一筆金額不能重複使用）
+    const thresholds = offers.flatMap((o, oi): [number, string][] => (o.minSpend ? [[-o.minSpend, `n_${oi}_${k}`]] : []));
+    if (thresholds.length) {
+      addRow([...subtotal.filter(([, v]) => !notCounted.has(v)), ...thresholds], ">=", 0);
     }
-
-    // 消費門檻：同單其他品項金額 ≥ 門檻 × 使用份數
-    offers.forEach((o, oi) => {
-      if (!o.minSpend) return;
-      const mine = ownSpend.get(oi)!;
-      const counted = subtotal.filter(([, v]) => !mine.has(v) && !notCounted.has(v));
-      addRow([...counted, [-o.minSpend, `n_${oi}_${k}`]], ">=", 0);
-    });
     // 有開單就必須至少點一樣東西
     addRow([[1, u], ...offers.map((_, oi) => [-1, `n_${oi}_${k}`] as [number, string])], "<=", 0);
     if (chRule.minOrder > 0) addRow([...subtotal, [-chRule.minOrder, u]], ">=", 0);

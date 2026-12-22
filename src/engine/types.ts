@@ -62,15 +62,15 @@ export interface Offer {
   maxPerOrder?: number;
   /** 全部訂單合計最多幾份（例如使用者手上只有 2 張這種券） */
   maxTotal?: number;
-  /** 所屬群組（可多個），例如 App 優惠券同屬 "app_coupon"（每單限 1 張），且各券自成一組限制總張數 */
+  /** 所屬群組（可多個），例如每張 App 優惠券自成一組，限制每單 1 張與總張數 */
   group?: string | string[];
   /** 需要使用者持有才能用（App 優惠券、甜心卡），id 對應 OrderRequest.ownedOffers */
   requiresOwnership?: boolean;
   /** 標籤，用於附屬優惠規則，例如分享盒標 "sharebox" */
   tags?: string[];
-  /** 消費門檻：同一張單其他品項的金額需達到此金額才能使用（例如滿 300 送雞塊） */
+  /** 消費門檻：同一張單可計入的金額需達到此金額才能使用（例如滿 300 送雞塊）；多張滿額券的門檻要分別滿足 */
   minSpend?: number;
-  /** 不計入消費門檻（單買周邊商品，例如變色杯、娃娃） */
+  /** 不計入消費門檻（單買周邊商品，例如變色杯、娃娃；App 優惠券和甜心卡的金額） */
   notCountedForMinSpend?: boolean;
   /** 目前無供應（App 顯示「現無供應」），保留資料但不參與計算 */
   unavailable?: boolean;
@@ -95,8 +95,6 @@ export interface GroupRule {
   maxTotal?: number;
   /** 需要使用者持有（例如甜心卡）：OrderRequest.ownedGroups[id] 為 0 時整個群組不能用 */
   requiresOwnership?: boolean;
-  /** 不能和哪些群組出現在同一張單（例如甜心卡不能和 App 優惠券同單） */
-  excludes?: string[];
 }
 
 export interface ChannelRule {

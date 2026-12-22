@@ -406,9 +406,9 @@ const bogoOffers: Offer[] = bogoDrinks.map(([itemId, name, price]) => ({
 
 // ───────────── 2026 甜心卡：買 A 區產品送 B 區產品 ─────────────
 // 來源：官網 whats-hot/2026_DessertCard.html 與優惠內容圖（2026/3/18–2027/3/31）。
-// 規則：限單點使用、不得與其他優惠合併；不適用歡樂送；可用於手機點餐。
+// 規則：限單點使用；不適用歡樂送；可用於手機點餐。條款寫「不得與其他優惠合併」，但實測可以和 App 優惠券同單。
 // 同一組 A+B 每單限用一次，不同組合可同單多組（maxPerOptionPerOrder）；
-// 不能和 App 優惠券同單（groups 的 sweetheart.excludes）；可以和分享盒、套餐同單（使用者確認）。
+// 可以和 App 優惠券、分享盒、套餐同單（使用者確認）；金額不計入滿額券的門檻。
 const sweetheartB: Slot = {
   id: "free",
   name: "送",
@@ -470,6 +470,7 @@ const sweetheartOffers: Offer[] = sweetheartA.map(([id, name, price, contents]) 
   items: iq(contents),
   slots: [sweetheartB],
   group: "sweetheart",
+  notCountedForMinSpend: true,
 }));
 
 // ───────────── Happy Meal（不含讀本 89 元）─────────────
@@ -515,9 +516,7 @@ export const instoreMenu: Menu = {
   },
   addonRules: [{ addonTag: "sharebox_bogo", parentTag: "sharebox", maxPerParent: 2 }],
   groups: [
-    { id: "sweetheart", requiresOwnership: true, excludes: ["app_coupon"] },
-    // App 專屬優惠券：每單限用 1 張（使用者確認）
-    { id: "app_coupon", maxPerOrder: 1 },
+    { id: "sweetheart", requiresOwnership: true },
   ],
   items,
   offers: [...mainOffers, ...singleOffers, ...onePlusOneOffers, ...shareBoxes, ...bogoOffers, ...sweetheartOffers, ...happyMealOffers],
