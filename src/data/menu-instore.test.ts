@@ -189,6 +189,19 @@ describe("用真實菜單求解", () => {
     }
   });
 
+  it("常見優惠券清單：名稱、使用範圍、失效日都有填", () => {
+    const all = catalogCoupons(menu);
+    expect(new Set(all.map((c) => c.id)).size).toBe(all.length);
+    for (const c of all) {
+      expect(c.title.trim(), `${c.id} 缺名稱`).not.toBe("");
+      expect(c.channels.length, `${c.id} 缺使用範圍`).toBeGreaterThan(0);
+      if (c.expiryVaries) continue;
+      const d = new Date(`${c.expires}T00:00:00Z`);
+      const valid = !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === c.expires;
+      expect(valid, `${c.id} 失效日不是有效的 YYYY-MM-DD：${c.expires}`).toBe(true);
+    }
+  });
+
   it("12/22 新增的券：買一送一、滿 250 送中薯、套餐折 15", async () => {
     const totalWith = async (id: string, wants: [string[], number][]) => {
       const def = catalogCoupons(menu).find((c) => c.id === id)!;

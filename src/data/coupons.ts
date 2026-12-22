@@ -37,6 +37,15 @@ export interface CouponDef {
   rule: CouponRule;
 }
 
+/**
+ * 本期常見優惠券（維護者新增）：名稱、使用範圍、失效日都必填，漏填型別檢查就不會過。
+ * 每個人期限不同的券（例如問卷禮）不填 expires，改標 expiryVaries: true。
+ */
+export type CatalogCoupon = CouponDef & { channels: Channel[] } & (
+    | { expires: string; expiryVaries?: never }
+    | { expires?: never; expiryVaries: true }
+  );
+
 export const couponChannels = (def: CouponDef): Channel[] => def.channels ?? ["instore"];
 
 const q = (itemId: string, qty = 1): ItemQty => ({ itemId, qty });
@@ -54,7 +63,7 @@ export const mealIds = (menu: Menu, suffixes: ("abc" | "de" | "cup")[], mains?: 
  * 「超值全餐」＝ ABC 與 DE 餐，不含變色杯特餐（使用者確認）；
  * 「指定」套餐若 App 未列出範圍，暫以全部主餐計算。
  */
-export function catalogCoupons(menu: Menu): CouponDef[] {
+export function catalogCoupons(menu: Menu): CatalogCoupon[] {
   const valueMeals = mealIds(menu, ["abc", "de"]);
   return [
     // 2026-12-22 使用者提供
@@ -78,6 +87,7 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       id: "nugget6_bogo",
       title: "單點 6 塊麥克雞塊買一送一",
       expires: "2026-12-27",
+      channels: ["instore"],
       note: "只能在餐廳出示 QR Code，不能用手機點餐",
       redeem: "restaurant",
       rule: { type: "bogo", offerIds: ["nugget6"] },
@@ -93,6 +103,7 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       id: "spend250_fries_m",
       title: "單筆滿 $250 送中薯",
       expires: "2026-12-27",
+      channels: ["instore"],
       note: "限手機點餐",
       redeem: "mobile",
       rule: { type: "gift", minSpend: 250, items: [q("fries_m")] },
@@ -108,6 +119,8 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       // 填餐廳滿意度調查拿到的券，每個人的期限不同；薯餅等早餐菜單建立後再加
       id: "survey_mcchicken",
       title: "問卷禮：單點麥香雞送小薯或蛋捲冰淇淋",
+      expiryVaries: true,
+      channels: ["instore"],
       note: "期限看你的券；也可以選薯餅，但速算堡還沒有早餐品項",
       rule: { type: "buy", offerIds: ["mcchicken"], gifts: [[q("fries_s")], [q("cone")]] },
     },
@@ -124,6 +137,7 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       id: "crispy_meal_15off",
       title: "煙燻／肯瓊勁脆雞腿堡套餐折 $15",
       expires: "2026-12-17",
+      channels: ["instore"],
       note: "ABC、DE 餐適用，變色杯特餐不適用",
       rule: { type: "buy", offerIds: mealIds(menu, ["abc", "de"], ["smoky_crispy", "cajun_crispy"]), amountOff: 15 },
     },
@@ -131,12 +145,14 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       id: "nugget4_corn_soup",
       title: "單點 4 塊麥克雞塊送小杯玉米湯",
       expires: "2027-01-05",
+      channels: ["instore"],
       rule: { type: "buy", offerIds: ["nugget4"], gifts: [[q("corn_soup_s")]] },
     },
     {
       id: "meal_soup_or_fries",
       title: "買指定超值全餐送小杯玉米湯或中薯",
       expires: "2027-01-07",
+      channels: ["instore"],
       note: "指定範圍未列出，暫以全部 ABC、DE 餐計算",
       rule: { type: "buy", offerIds: valueMeals, gifts: [[q("corn_soup_s")], [q("fries_m")]] },
     },
@@ -144,24 +160,28 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       id: "meal_corn_soup",
       title: "買超值全餐送小杯玉米湯",
       expires: "2026-12-13",
+      channels: ["instore"],
       rule: { type: "buy", offerIds: valueMeals, gifts: [[q("corn_soup_s")]] },
     },
     {
       id: "meal_apple_pie",
       title: "買超值全餐送蘋果派",
       expires: "2026-12-13",
+      channels: ["instore"],
       rule: { type: "buy", offerIds: valueMeals, gifts: [[q("pie_apple")]] },
     },
     {
       id: "cone_bogo",
       title: "單點蛋捲冰淇淋買一送一",
       expires: "2026-12-13",
+      channels: ["instore"],
       rule: { type: "bogo", offerIds: ["cone"] },
     },
     {
       id: "coke_sprite_bogo",
       title: "單點中杯可樂（含 Zero）／雪碧買一送一",
       expires: "2026-12-15",
+      channels: ["instore"],
       note: "暫以兩杯同口味計算",
       rule: { type: "bogo", offerIds: ["coke_m", "zero_m", "sprite_m"] },
     },
@@ -169,6 +189,7 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       id: "lemon_tea_bogo",
       title: "單點中杯檸檬風味紅茶買一送一",
       expires: "2026-12-15",
+      channels: ["instore"],
       rule: { type: "bogo", offerIds: ["lemon_tea_m"] },
     },
   ];
