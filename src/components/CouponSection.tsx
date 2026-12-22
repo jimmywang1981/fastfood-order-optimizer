@@ -191,8 +191,7 @@ export function CouponSection({
                 {c.title}
                 {!usable && <span className="ml-1 text-xs text-red-500">（{channel === "delivery" ? "歡樂送不適用" : "限歡樂送"}）</span>}
                 <span className="block text-xs text-zinc-400">
-                  {c.expires && `到 ${c.expires}`}
-                  {c.note && `｜${c.note}`}
+                  {[c.expires && `到 ${c.expires}`, c.note].filter(Boolean).join("｜")}
                 </span>
               </label>
               {n > 0 && <CountSelect value={n} onChange={(v) => setCatalog(c.id, v)} />}

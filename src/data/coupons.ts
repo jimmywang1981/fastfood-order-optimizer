@@ -48,13 +48,42 @@ export const mealIds = (menu: Menu, suffixes: ("abc" | "de" | "cup")[], mains?: 
 
 /**
  * 本期常見優惠券：維護者定期用 App「回饋優惠」頁截圖更新。
- * 來源：screenshots/coupons IMG_3737–3742（2026-12-07）。
+ * 來源：screenshots/coupons IMG_3737–3742（2026-12-07）、使用者口述（2026-12-22）。
  * 「超值全餐」＝ ABC 與 DE 餐，不含變色杯特餐（使用者確認）；
  * 「指定」套餐若 App 未列出範圍，暫以全部主餐計算。
  */
 export function catalogCoupons(menu: Menu): CouponDef[] {
   const valueMeals = mealIds(menu, ["abc", "de"]);
   return [
+    // 2026-12-22 使用者提供；沒有給期限，之後拿到截圖再補 expires
+    {
+      // 和 12/17 到期的那張內容相同；用新 id，之前勾過舊券的人才不會被自動勾選
+      id: "crispy_meal_15off_2",
+      title: "煙燻／肯瓊勁脆雞腿堡套餐折 $15",
+      note: "ABC、DE 餐適用，變色杯特餐不適用",
+      rule: { type: "buy", offerIds: mealIds(menu, ["abc", "de"], ["smoky_crispy", "cajun_crispy"]), amountOff: 15 },
+    },
+    {
+      id: "fries_l_bogo",
+      title: "單點大薯買一送一",
+      rule: { type: "bogo", offerIds: ["fries_l"] },
+    },
+    {
+      id: "nugget6_bogo",
+      title: "單點 6 塊麥克雞塊買一送一",
+      rule: { type: "bogo", offerIds: ["nugget6"] },
+    },
+    {
+      id: "oreo_flurry_bogo",
+      title: "單點 OREO 冰炫風買一送一",
+      rule: { type: "bogo", offerIds: ["oreo_flurry"] },
+    },
+    {
+      id: "spend250_fries_m",
+      title: "單筆滿 $250 送中薯",
+      rule: { type: "gift", minSpend: 250, items: [q("fries_m")] },
+    },
+    // 2026-12-07 截圖
     {
       id: "spend300_nugget6",
       title: "單筆滿 $300 送 6 塊麥克雞塊",
@@ -117,7 +146,7 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
   ];
 }
 
-export const CATALOG_UPDATED = "2026-12-07";
+export const CATALOG_UPDATED = "2026-12-22";
 
 /** 一張券展開成的 offers，以及限制它總共能用幾次的群組 */
 export function couponOffers(

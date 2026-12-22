@@ -189,6 +189,20 @@ describe("用真實菜單求解", () => {
     }
   });
 
+  it("12/22 新增的券：買一送一、滿 250 送中薯、套餐折 15", async () => {
+    const totalWith = async (id: string, wants: [string[], number][]) => {
+      const def = catalogCoupons(menu).find((c) => c.id === id)!;
+      const plan = await solveOrder(withCoupons(menu, [{ def, count: 1 }]), req([person("A", wants)]));
+      expect(used(plan).some((x) => x.startsWith(`cp_${id}`)), id).toBe(true);
+      return plan.total;
+    };
+    expect(await totalWith("fries_l_bogo", [[["fries_l"], 2]])).toBe(66);
+    expect(await totalWith("nugget6_bogo", [[["nugget"], 12]])).toBe(68);
+    expect(await totalWith("oreo_flurry_bogo", [[["oreo_flurry"], 2]])).toBe(59);
+    expect(await totalWith("spend250_fries_m", [[["bigmac"], 2], [["fries_m"], 3], [["coke_m"], 2]])).toBe(148 * 2);
+    expect(await totalWith("crispy_meal_15off_2", [[["smoky_crispy"], 1], [["fries_m"], 1], [["coke_m"], 1]])).toBe(99 + 70 - 15);
+  });
+
   it("買套餐送蘋果派：一張券只能用一次", async () => {
     const def = catalogCoupons(menu).find((c) => c.id === "meal_apple_pie")!;
     const people = ["A", "B"].map((n) => person(n, [[["bigmac"], 1], [["fries_m"], 1], [["coke_m"], 1], [["pie_apple"], 1]]));
