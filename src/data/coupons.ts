@@ -6,7 +6,7 @@ import type { Channel, GroupRule, ItemQty, Menu, Offer, Slot } from "@/engine/ty
  *
  * 共同規則（使用者 2026-12-22 用 App 實測）：
  * - 不同的券可以同單，也可以和甜心卡同單；同一張券每單限用 1 張（官方 FAQ：每券限兌換一次）。
- * - 滿額券的門檻不能計入其他優惠的金額；多張滿額券的門檻要分別滿足（官方優惠券頁）。
+ * - 滿額券的門檻不能計入其他優惠券和甜心卡的金額，1+1 可以計入；多張滿額券的門檻要分別滿足（官方優惠券頁）。
  */
 export type CouponRule =
   /** 單筆滿額送：滿 minSpend 元送 items */
@@ -66,14 +66,16 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
     },
     {
       id: "fries_l_bogo",
-      title: "單點大薯買一送一",
+      title: "單點大薯買一送一（限平日）",
       expires: "2026-12-27",
+      channels: ["instore", "delivery"],
       rule: { type: "bogo", offerIds: ["fries_l"] },
     },
     {
       id: "nugget6_bogo",
-      title: "單點 6 塊麥克雞塊買一送一",
+      title: "單點 6 塊麥克雞塊買一送一（限平日）",
       expires: "2026-12-27",
+      note: "只能在餐廳出示 QR Code，不能用手機點餐",
       rule: { type: "bogo", offerIds: ["nugget6"] },
     },
     {
@@ -87,6 +89,13 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       title: "單筆滿 $250 送中薯",
       expires: "2026-12-27",
       rule: { type: "gift", minSpend: 250, items: [q("fries_m")] },
+    },
+    {
+      // 填餐廳滿意度調查拿到的券，每個人的期限不同；薯餅等早餐菜單建立後再加
+      id: "survey_mcchicken",
+      title: "問卷禮：單點麥香雞送小薯或蛋捲冰淇淋",
+      note: "期限看你的券；也可以選薯餅，但速算堡還沒有早餐品項",
+      rule: { type: "buy", offerIds: ["mcchicken"], gifts: [[q("fries_s")], [q("cone")]] },
     },
     // 2026-12-07 截圖
     {

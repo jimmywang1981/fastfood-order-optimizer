@@ -171,7 +171,7 @@ export function CouponSection({
       <summary className="cursor-pointer text-zinc-700">
         我的 App 優惠券{owned > 0 && <span className="text-zinc-400">（已選 {owned} 張）</span>}
       </summary>
-      <p className="mt-1 text-xs text-zinc-400">不同的券可以同單，也能和甜心卡同單；同一張券每單限用 1 張。滿額券的門檻不計入其他優惠券和甜心卡的金額。</p>
+      <p className="mt-1 text-xs text-zinc-400">不同的券可以同單，也能和甜心卡同單；同一張券每單限用 1 張。滿額券的門檻不計入其他優惠券和甜心卡的金額（1+1 可以計入）。</p>
 
       <h4 className="mt-3 text-xs font-medium text-zinc-500">本期常見優惠券（{CATALOG_UPDATED} 更新），勾選你手上有的</h4>
       <ul className="mt-1.5 space-y-1.5">

@@ -78,7 +78,7 @@ describe("用外送菜單求解", () => {
     const all = catalogCoupons(menu).map((def) => ({ def, count: 1 }));
     const m = withCoupons(menu, all, "delivery");
     const couponIds = m.offers.filter((o) => o.kind === "app_coupon").map((o) => o.id);
-    expect(couponIds).toEqual(["cp_spend300_nugget6"]);
+    expect(couponIds).toEqual(["cp_fries_l_bogo__fries_l", "cp_spend300_nugget6"]);
     const plan = await solveOrder(
       m,
       req(person([[["bigarch"], 1], [["fries_m"], 1], [["coke_m"], 1], [["nugget"], 6], [["bigmac"], 1]])),

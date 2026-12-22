@@ -201,6 +201,25 @@ describe("用真實菜單求解", () => {
     expect(await totalWith("oreo_flurry_bogo", [[["oreo_flurry"], 2]])).toBe(59);
     expect(await totalWith("spend250_fries_m", [[["bigmac"], 2], [["fries_m"], 3], [["coke_m"], 2]])).toBe(148 * 2);
     expect(await totalWith("crispy_meal_15off_2", [[["smoky_crispy"], 1], [["fries_m"], 1], [["coke_m"], 1]])).toBe(99 + 70 - 15);
+    expect(await totalWith("survey_mcchicken", [[["mcchicken"], 1], [["fries_s"], 1]])).toBe(48);
+    expect(await totalWith("survey_mcchicken", [[["mcchicken"], 1], [["cone"], 1]])).toBe(48);
+  });
+
+  it("使用者 12/22 用 App 實測過的組合", async () => {
+    const run = (ids: string[], wants: [string[], number][], sweet = 0) =>
+      solveOrder(
+        withCoupons(menu, ids.map((id) => ({ def: catalogCoupons(menu).find((c) => c.id === id)!, count: 1 }))),
+        req([person("A", wants)], { ownedGroups: { sweetheart: sweet } }),
+      );
+    // 兩張買一送一同單，再加甜心卡
+    const two: [string[], number][] = [[["fries_l"], 2], [["oreo_flurry"], 2]];
+    expect((await run(["fries_l_bogo", "oreo_flurry_bogo"], two)).total).toBe(125);
+    const withSweet = await run(["fries_l_bogo", "oreo_flurry_bogo"], [...two, [["corn_soup_l"], 1], [["cone"], 1]], 1);
+    expect(withSweet.total).toBe(183);
+    // 1+1 的金額可以湊滿 250：套餐 164 + 1+1 兩組 100
+    const p = await run(["spend250_fries_m"], [[["bigmac"], 1], [["coke_m"], 1], [["fries_m"], 2], [["mcchicken"], 2], [["coke_s"], 2]]);
+    expect(used(p)).toContain("cp_spend250_fries_m");
+    expect(p.total).toBe(264);
   });
 
   it("買套餐送蘋果派：一張券只能用一次", async () => {
