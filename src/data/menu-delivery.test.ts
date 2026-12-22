@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { solveOrder } from "@/engine/solve";
 import type { OrderRequest, Person } from "@/engine/types";
 import { catalogCoupons, withCoupons } from "./coupons";
+import { instoreMenu } from "./menu-instore";
 import { deliveryMenu as menu } from "./menu-delivery";
 
 const person = (wants: [string[], number][]): Person => ({
@@ -75,14 +76,38 @@ describe("用外送菜單求解", () => {
   });
 
   it("App 優惠券：只有標示歡樂送可用的券會被計算", async () => {
-    const all = catalogCoupons(menu).map((def) => ({ def, count: 1 }));
+    // 和網站一樣用店內菜單展開清單，再對應到外送的 offer
+    const all = catalogCoupons(instoreMenu).map((def) => ({ def, count: 1 }));
     const m = withCoupons(menu, all, "delivery");
     const couponIds = m.offers.filter((o) => o.kind === "app_coupon").map((o) => o.id);
-    expect(couponIds).toEqual(["cp_fries_l_bogo__fries_l", "cp_spend300_nugget6"]);
+    expect(new Set(couponIds.map((id) => id.split("__")[0]))).toEqual(
+      new Set(["cp_crispy_meal_15off_2", "cp_fries_l_bogo", "cp_oreo_flurry_bogo", "cp_spend399_crispy", "cp_spend300_nugget6"]),
+    );
     const plan = await solveOrder(
       m,
       req(person([[["bigarch"], 1], [["fries_m"], 1], [["coke_m"], 1], [["nugget"], 6], [["bigmac"], 1]])),
     );
     expect(used(plan)).toContain("cp_spend300_nugget6");
+  });
+
+  it("勁脆雞腿堡套餐折 15 在歡樂送也能用", async () => {
+    const def = catalogCoupons(instoreMenu).find((c) => c.id === "crispy_meal_15off_2")!;
+    const wants = req(person([[["smoky_crispy"], 1], [["fries_m"], 1], [["coke_m"], 1]]));
+    const plan = await solveOrder(withCoupons(menu, [{ def, count: 1 }], "delivery"), wants);
+    expect(plan.total).toBe((await solveOrder(menu, wants)).total - 15);
+  });
+
+  it("歡樂送滿 399 送 1 塊麥脆雞腿，原味或辣味擇一", async () => {
+    const def = catalogCoupons(menu).find((c) => c.id === "spend399_crispy")!;
+    const m = withCoupons(menu, [{ def, count: 1 }], "delivery");
+    const meals = (n: number): [string[], number][] => [[["bigmac"], n], [["fries_m"], n], [["coke_m"], n]];
+    for (const leg of ["crispy_orig", "crispy_spicy"]) {
+      const enough = await solveOrder(m, req(person([...meals(3), [[leg], 1]])));
+      const without = await solveOrder(menu, req(person(meals(3))));
+      expect(used(enough)).toContain("cp_spend399_crispy");
+      expect(enough.total).toBe(without.total);
+      const short = await solveOrder(m, req(person([...meals(1), [[leg], 1]])));
+      expect(used(short)).not.toContain("cp_spend399_crispy");
+    }
   });
 });

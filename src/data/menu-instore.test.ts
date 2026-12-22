@@ -222,6 +222,27 @@ describe("用真實菜單求解", () => {
     expect(p.total).toBe(264);
   });
 
+  it("限手機點餐和限餐廳出示的券不能同單，拆單就都能用", async () => {
+    const m = withCoupons(
+      menu,
+      ["spend250_fries_m", "nugget6_bogo", "oreo_flurry_bogo"].map((id) => ({
+        def: catalogCoupons(menu).find((c) => c.id === id)!,
+        count: 1,
+      })),
+    );
+    const wants: [string[], number][] = [[["bigmac"], 2], [["fries_m"], 3], [["coke_m"], 2], [["nugget"], 12], [["oreo_flurry"], 2]];
+    const has = (ids: string[], c: string) => ids.some((id) => id.startsWith(`cp_${c}`));
+    const one = used(await solveOrder(m, req([person("A", wants)])));
+    expect(has(one, "spend250_fries_m") && has(one, "nugget6_bogo")).toBe(false);
+    expect(has(one, "oreo_flurry_bogo")).toBe(true);
+    const split = await solveOrder(m, req([person("A", wants)], { allowSplit: true, maxOrders: 2 }));
+    expect(split.total).toBe(148 * 2 + 68 + 59);
+    for (const o of split.orders) {
+      const ids = o.lines.map((l) => l.offerId);
+      expect(has(ids, "spend250_fries_m") && has(ids, "nugget6_bogo")).toBe(false);
+    }
+  });
+
   it("買套餐送蘋果派：一張券只能用一次", async () => {
     const def = catalogCoupons(menu).find((c) => c.id === "meal_apple_pie")!;
     const people = ["A", "B"].map((n) => person(n, [[["bigmac"], 1], [["fries_m"], 1], [["coke_m"], 1], [["pie_apple"], 1]]));

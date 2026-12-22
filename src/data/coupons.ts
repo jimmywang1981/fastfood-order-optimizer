@@ -9,8 +9,8 @@ import type { Channel, GroupRule, ItemQty, Menu, Offer, Slot } from "@/engine/ty
  * - 滿額券的門檻不能計入其他優惠券和甜心卡的金額，1+1 可以計入；多張滿額券的門檻要分別滿足（官方優惠券頁）。
  */
 export type CouponRule =
-  /** 單筆滿額送：滿 minSpend 元送 items */
-  | { type: "gift"; minSpend: number; items: ItemQty[] }
+  /** 單筆滿額送：滿 minSpend 元送 items；有 oneOf 時再從中擇一組 */
+  | { type: "gift"; minSpend: number; items: ItemQty[]; oneOf?: ItemQty[][] }
   /** 單筆滿額折抵：滿 minSpend 元折 amount 元 */
   | { type: "discount"; minSpend: number; amount: number }
   /** 優惠價組合：price 元買 items */
@@ -32,6 +32,8 @@ export interface CouponDef {
   note?: string;
   /** 可用通路；未指定 = 只限手機點餐（店內） */
   channels?: Channel[];
+  /** 店內只有一種兌換方式：mobile = 限手機點餐，restaurant = 限在餐廳出示 QR Code；兩種不能同單 */
+  redeem?: "mobile" | "restaurant";
   rule: CouponRule;
 }
 
@@ -61,34 +63,46 @@ export function catalogCoupons(menu: Menu): CouponDef[] {
       id: "crispy_meal_15off_2",
       title: "煙燻／肯瓊勁脆雞腿堡套餐折 $15",
       expires: "2027-01-18",
+      channels: ["instore", "delivery"],
       note: "ABC、DE 餐適用，變色杯特餐不適用",
       rule: { type: "buy", offerIds: mealIds(menu, ["abc", "de"], ["smoky_crispy", "cajun_crispy"]), amountOff: 15 },
     },
     {
       id: "fries_l_bogo",
-      title: "單點大薯買一送一（限平日）",
+      title: "單點大薯買一送一",
       expires: "2026-12-27",
       channels: ["instore", "delivery"],
       rule: { type: "bogo", offerIds: ["fries_l"] },
     },
     {
       id: "nugget6_bogo",
-      title: "單點 6 塊麥克雞塊買一送一（限平日）",
+      title: "單點 6 塊麥克雞塊買一送一",
       expires: "2026-12-27",
       note: "只能在餐廳出示 QR Code，不能用手機點餐",
+      redeem: "restaurant",
       rule: { type: "bogo", offerIds: ["nugget6"] },
     },
     {
       id: "oreo_flurry_bogo",
       title: "單點 OREO 冰炫風買一送一",
       expires: "2026-12-27",
+      channels: ["instore", "delivery"],
       rule: { type: "bogo", offerIds: ["oreo_flurry"] },
     },
     {
       id: "spend250_fries_m",
       title: "單筆滿 $250 送中薯",
       expires: "2026-12-27",
+      note: "限手機點餐",
+      redeem: "mobile",
       rule: { type: "gift", minSpend: 250, items: [q("fries_m")] },
+    },
+    {
+      id: "spend399_crispy",
+      title: "單筆滿 $399 送 1 塊麥脆雞腿（原味或辣味）",
+      expires: "2026-12-27",
+      channels: ["delivery"],
+      rule: { type: "gift", minSpend: 399, items: [], oneOf: [[q("crispy_orig")], [q("crispy_spicy")]] },
     },
     {
       // 填餐廳滿意度調查拿到的券，每個人的期限不同；薯餅等早餐菜單建立後再加
@@ -181,10 +195,13 @@ export function couponOffers(
   const find = (id: string) => byId.get(id) ?? byId.get(`d_${id}`);
   const at = (n: number) => ({ [channel]: n });
   const r = def.rule;
+  /** 多種贈品擇一的欄位；只有一種時直接放進 items */
+  const giftSlotOf = (gifts: ItemQty[][]): Slot[] =>
+    gifts.length > 1 ? [{ id: "gift", name: "送", options: gifts.map((items) => ({ items, extra: 0 })) }] : [];
   let offers: Offer[] = [];
 
   if (r.type === "gift") {
-    offers = [{ ...base, id: `${groupId}`, name: def.title, price: at(0), items: r.items, minSpend: r.minSpend }];
+    offers = [{ ...base, id: `${groupId}`, name: def.title, price: at(0), items: r.items, slots: giftSlotOf(r.oneOf ?? []), minSpend: r.minSpend }];
   } else if (r.type === "discount") {
     offers = [{ ...base, id: `${groupId}`, name: def.title, price: at(-r.amount), items: [], minSpend: r.minSpend }];
   } else if (r.type === "combo") {
@@ -204,15 +221,13 @@ export function couponOffers(
         });
       } else {
         const gifts = r.gifts ?? [];
-        const giftSlot: Slot | undefined =
-          gifts.length > 1 ? { id: "gift", name: "送", options: gifts.map((items) => ({ items, extra: 0 })) } : undefined;
         offers.push({
           ...base,
           id: `${groupId}__${oid}`,
           name: `${def.title}：${o.name}`,
           price: at(p - (r.amountOff ?? 0)),
           items: [...o.items, ...(gifts.length === 1 ? gifts[0] : [])],
-          slots: [...(o.slots ?? []), ...(giftSlot ? [giftSlot] : [])],
+          slots: [...(o.slots ?? []), ...giftSlotOf(gifts)],
         });
       }
     }
@@ -226,13 +241,28 @@ export function withCoupons(
   selected: { def: CouponDef; count: number }[],
   channel: Channel = "instore",
 ): Menu {
-  const extra = selected
-    .filter((s) => s.count > 0 && couponChannels(s.def).includes(channel))
-    .map((s) => couponOffers(menu, s.def, s.count, channel));
+  const active = selected.filter((s) => s.count > 0 && couponChannels(s.def).includes(channel));
+  // 限手機點餐和限餐廳出示的券不能同單：每一對共用一個「每單限 1 張」的群組
+  const pairs = active
+    .filter((a) => a.def.redeem === "mobile")
+    .flatMap((a) =>
+      active
+        .filter((b) => b.def.redeem === "restaurant")
+        .map((b) => ({ id: `redeem_${a.def.id}_${b.def.id}`, members: [a.def.id, b.def.id] })),
+    );
+  const extra = active.map((s) => {
+    const { offers, group } = couponOffers(menu, s.def, s.count, channel);
+    const shared = pairs.filter((p) => p.members.includes(s.def.id)).map((p) => p.id);
+    return { offers: offers.map((o) => ({ ...o, group: [group.id, ...shared] })), group };
+  });
   return {
     ...menu,
     offers: [...menu.offers, ...extra.flatMap((e) => e.offers)],
-    groups: [...(menu.groups ?? []), ...extra.map((e) => e.group)],
+    groups: [
+      ...(menu.groups ?? []),
+      ...extra.map((e) => e.group),
+      ...pairs.map((p) => ({ id: p.id, maxPerOrder: 1 })),
+    ],
   };
 }
 
