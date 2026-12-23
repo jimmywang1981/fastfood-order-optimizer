@@ -218,7 +218,7 @@ export function couponOffers(
   const r = def.rule;
   /** 多種贈品擇一的欄位；只有一種時直接放進 items */
   const giftSlotOf = (gifts: ItemQty[][]): Slot[] =>
-    gifts.length > 1 ? [{ id: "gift", name: "送", options: gifts.map((items) => ({ items, extra: 0 })) }] : [];
+    gifts.length > 1 ? [{ id: "gift", name: "送", freePickLabel: "任選一種", options: gifts.map((items) => ({ items, extra: 0 })) }] : [];
   let offers: Offer[] = [];
 
   if (r.type === "gift") {

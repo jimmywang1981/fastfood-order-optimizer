@@ -413,6 +413,7 @@ const sweetheartB: Slot = {
   id: "free",
   name: "送",
   maxPerOptionPerOrder: 1,
+  freePickLabel: "B 區任選",
   options: [
     opt([["coke_m"]]),
     opt([["sprite_m"]]),

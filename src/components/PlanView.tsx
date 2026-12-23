@@ -31,7 +31,10 @@ const unitAmount = (l: OrderLine, u: Unit) => (l.unitPrice + u.choices.reduce((s
 const unitDetails = (u: Unit) =>
   u.choices
     .filter((c) => !(c.slot === "加價購" && c.label === "不需要"))
-    .map((c) => ({ text: `${c.slot}：${c.label}`, extra: c.extra || undefined }));
+    .flatMap((c) => [
+      { text: `${c.slot}：${c.label}`, extra: c.extra || undefined },
+      ...(c.picks ? [{ text: `可選：${c.picks.join("、")}${u.qty > 1 ? "（每份要選不同的）" : ""}` }] : []),
+    ]);
 
 function buildSections(order: PlannedOrder) {
   const boxes: Row[] = [];
@@ -137,9 +140,13 @@ export function OrderDetail({
           </div>
         </section>
       ))}
-      {showSurplus && plan.surplus.length > 0 && (
+      {showSurplus && plan.surplus.length + plan.freePicks.length > 0 && (
         <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
-          會多拿到（附在套餐、分享盒或優惠裡）：{plan.surplus.map((i) => label(i.itemId, i.qty)).join("、")}
+          會多拿到（附在套餐、分享盒或優惠裡）：
+          {[
+            ...plan.surplus.map((i) => label(i.itemId, i.qty)),
+            ...plan.freePicks.map((f) => `${f.label} ${f.qty} 樣`),
+          ].join("、")}
         </p>
       )}
     </div>

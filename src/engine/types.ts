@@ -34,6 +34,8 @@ export interface Slot {
   options: SlotOption[];
   /** 同一張單中，同一份 offer 的每個選項最多選幾次（甜心卡：同一組 A+B 每單限一次） */
   maxPerOptionPerOrder?: number;
+  /** 贈品欄位：選到的東西沒有人要時，改顯示這個名稱並列出還能選什麼，例如「B 區任選」 */
+  freePickLabel?: string;
 }
 
 export interface SlotOption {
@@ -156,6 +158,14 @@ export interface OrderRequest {
   timeLimit?: number;
 }
 
+export interface UnitChoice {
+  slot: string;
+  label: string;
+  extra: number;
+  /** 沒有人指定、可以自由選的贈品：還能選哪些 */
+  picks?: string[];
+}
+
 export interface OrderLine {
   offerId: string;
   name: string;
@@ -168,7 +178,7 @@ export interface OrderLine {
    * 逐份拆開後、相同組合合併的明細，例如
    * [{ qty: 2, choices: [配餐:中薯, 飲料:可樂] }, { qty: 1, choices: [配餐:中薯, 飲料:美式 +10] }]
    */
-  units: { qty: number; choices: { slot: string; label: string; extra: number }[] }[];
+  units: { qty: number; choices: UnitChoice[] }[];
 }
 
 export interface PlannedOrder {
@@ -191,6 +201,8 @@ export interface Plan {
   orders: PlannedOrder[];
   total: number;
   allocations: Allocation[];
-  /** 買多出來、沒有分配到的品項 */
+  /** 買多出來、沒有分配到的品項（不含 freePicks） */
   surplus: ItemQty[];
+  /** 多送、可以自由選的贈品，例如 [{ label: "B 區任選", qty: 1 }] */
+  freePicks: { label: string; qty: number }[];
 }

@@ -8,6 +8,7 @@ import type {
   OrderRequest,
   Plan,
   PlannedOrder,
+  UnitChoice,
 } from "./types";
 
 /**
@@ -100,6 +101,7 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
     total: 0,
     allocations: [],
     surplus: [],
+    freePicks: [],
   });
 
   const offers = availableOffers(menu, req);
@@ -329,10 +331,76 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
       req.budget ? "預算不夠，或排除了太多品項，湊不出符合條件的組合" : "目前的菜單與限制下，無法滿足所有人的需求",
     );
   }
-  const val = (name: string) => Math.round(primal(sol.Columns[name]) ?? 0);
+  /** 求解後微調過的變數值 */
+  const adjusted = new Map<string, number>();
+  const val = (name: string) => adjusted.get(name) ?? Math.round(primal(sol.Columns[name]) ?? 0);
+
+  // 整理每人分配與剩餘
+  const supplyQty = new Map<string, number>();
+  for (const [itemId, terms] of supply) {
+    supplyQty.set(itemId, terms.reduce((s, [c, v]) => s + c * val(v), 0));
+  }
+  const allocations: Allocation[] = req.people.map((p) => ({
+    personId: p.id,
+    personName: p.name,
+    items: [],
+  }));
+  demands.forEach((d, di) => {
+    for (const itemId of d.acceptable) {
+      const q = val(`a_${menu.items.findIndex((i) => i.id === itemId)}_${di}`);
+      if (!q) continue;
+      const items = allocations[d.personIdx].items;
+      const existing = items.find((x) => x.itemId === itemId);
+      if (existing) existing.qty += q;
+      else items.push({ itemId, qty: q });
+      supplyQty.set(itemId, (supplyQty.get(itemId) ?? 0) - q);
+    }
+  });
+
+  // 「買沒人要的 X、送有人要的 Y」如果和「買 Y 送任選」同價，換成後者，讓多拿的那樣可以自由選
+  if (!req.budget) {
+    const bump = (v: string, d: number) => adjusted.set(v, val(v) + d);
+    const move = (items: ItemQty[], sign: 1 | -1) => {
+      for (const it of items) supplyQty.set(it.itemId, (supplyQty.get(it.itemId) ?? 0) + sign * it.qty);
+    };
+    const sameItems = (a: ItemQty[], b: ItemQty[]) => JSON.stringify(a) === JSON.stringify(b);
+    /** 只有一個欄位、而且是任選贈品的 offer */
+    const giftSlot = (o: Offer) => (o.slots?.length === 1 && o.slots[0].freePickLabel ? o.slots[0] : undefined);
+    for (let k = 0; k < K; k++) {
+      offers.forEach((o, oi) => {
+        const slot = giftSlot(o);
+        slot?.options.forEach((opt, j) => {
+          const s = `s_${oi}_0_${j}_${k}`;
+          while (val(s) > 0 && !opt.extra && o.items.every((it) => (supplyQty.get(it.itemId) ?? 0) >= it.qty)) {
+            const ti = offers.findIndex(
+              (x) =>
+                x !== o &&
+                x.group === o.group &&
+                x.price[req.channel] === o.price[req.channel] &&
+                giftSlot(x) &&
+                sameItems(x.items, opt.items),
+            );
+            if (ti < 0) break;
+            const to = giftSlot(offers[ti])!;
+            const tj = to.options.findIndex(
+              (x, i) => !x.extra && val(`s_${ti}_0_${i}_${k}`) < (to.maxPerOptionPerOrder ?? Infinity),
+            );
+            if (tj < 0) break;
+            bump(s, -1);
+            bump(`n_${oi}_${k}`, -1);
+            bump(`s_${ti}_0_${tj}_${k}`, 1);
+            bump(`n_${ti}_${k}`, 1);
+            move(o.items, -1);
+            move(to.options[tj].items, 1);
+          }
+        });
+      });
+    }
+  }
 
   // 整理訂單
   const orders: PlannedOrder[] = [];
+  const freePicks = new Map<string, number>();
   for (let k = 0; k < K; k++) {
     if (!val(`u_${k}`)) continue;
     const lines: OrderLine[] = [];
@@ -341,19 +409,43 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
       if (!qty) return;
       const choices: OrderLine["choices"] = [];
       // 每個欄位展開成 qty 份，用來逐份組合
-      const perSlot: { slot: string; label: string; extra: number }[][] = [];
+      const perSlot: UnitChoice[][] = [];
       (o.slots ?? []).forEach((slot, ti) => {
-        const expanded: { slot: string; label: string; extra: number }[] = [];
-        slot.options.forEach((opt, j) => {
-          const q = val(`s_${oi}_${ti}_${j}_${k}`);
-          if (!q) return;
-          const label =
+        const expanded: UnitChoice[] = [];
+        const labels = slot.options.map(
+          (opt) =>
             opt.items
               .map((it) => `${itemName.get(it.itemId) ?? it.itemId}${it.qty > 1 ? ` ×${it.qty}` : ""}`)
-              .join(" + ") || "不需要";
-          choices.push({ slot: slot.name, label, qty: q, extra: opt.extra });
-          for (let r = 0; r < q; r++) expanded.push({ slot: slot.name, label, extra: opt.extra });
+              .join(" + ") || "不需要",
+        );
+        /** 每個選項有幾份是真的有人要的 */
+        const wanted = slot.options.map((_, j) => val(`s_${oi}_${ti}_${j}_${k}`));
+        let free = 0;
+        // 贈品沒有人要：不是只能拿求解器剛好挑到的那樣，改成任選（預算模式的贈品是挑過價值的，照舊）
+        if (slot.freePickLabel && !req.budget) {
+          slot.options.forEach((opt, j) => {
+            while (wanted[j] > 0 && !opt.extra && opt.items.every((it) => (supplyQty.get(it.itemId) ?? 0) >= it.qty)) {
+              for (const it of opt.items) supplyQty.set(it.itemId, supplyQty.get(it.itemId)! - it.qty);
+              wanted[j]--;
+              free++;
+            }
+          });
+        }
+        slot.options.forEach((opt, j) => {
+          if (!wanted[j]) return;
+          choices.push({ slot: slot.name, label: labels[j], qty: wanted[j], extra: opt.extra });
+          for (let r = 0; r < wanted[j]; r++) expanded.push({ slot: slot.name, label: labels[j], extra: opt.extra });
         });
+        if (free) {
+          const label = slot.freePickLabel!;
+          // 同一組合每單有次數上限時，已經用掉的就不能再選
+          const picks = labels.filter(
+            (_, j) => !slot.options[j].extra && wanted[j] < (slot.maxPerOptionPerOrder ?? Infinity),
+          );
+          choices.push({ slot: slot.name, label, qty: free, extra: 0 });
+          for (let r = 0; r < free; r++) expanded.push({ slot: slot.name, label, extra: 0, picks });
+          freePicks.set(label, (freePicks.get(label) ?? 0) + free);
+        }
         perSlot.push(expanded);
       });
       const units: OrderLine["units"] = [];
@@ -381,27 +473,6 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
     orders.push({ lines, subtotal, fee: chRule.feePerOrder, total: subtotal + chRule.feePerOrder });
   }
 
-  // 整理每人分配與剩餘
-  const supplyQty = new Map<string, number>();
-  for (const [itemId, terms] of supply) {
-    supplyQty.set(itemId, terms.reduce((s, [c, v]) => s + c * val(v), 0));
-  }
-  const allocations: Allocation[] = req.people.map((p) => ({
-    personId: p.id,
-    personName: p.name,
-    items: [],
-  }));
-  demands.forEach((d, di) => {
-    for (const itemId of d.acceptable) {
-      const q = val(`a_${menu.items.findIndex((i) => i.id === itemId)}_${di}`);
-      if (!q) continue;
-      const items = allocations[d.personIdx].items;
-      const existing = items.find((x) => x.itemId === itemId);
-      if (existing) existing.qty += q;
-      else items.push({ itemId, qty: q });
-      supplyQty.set(itemId, (supplyQty.get(itemId) ?? 0) - q);
-    }
-  });
   const surplus: ItemQty[] = [...supplyQty]
     .filter(([, q]) => q > 0)
     .map(([itemId, qty]) => ({ itemId, qty }));
@@ -413,6 +484,7 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
     total: orders.reduce((s, o) => s + o.total, 0),
     allocations,
     surplus,
+    freePicks: [...freePicks].map(([label, qty]) => ({ label, qty })),
   };
 }
 

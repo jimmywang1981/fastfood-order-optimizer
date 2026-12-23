@@ -120,6 +120,30 @@ describe("用真實菜單求解", () => {
     expect(p2.total).toBe(116);
   });
 
+  it("甜心卡：多送的品項顯示 B 區任選，並排除同單用過的組合", async () => {
+    const plan = await solveOrder(menu, req([person("A", [[["coke_m"], 3]])], { ownedGroups: { sweetheart: 1 } }));
+    expect(plan.total).toBe(76);
+    // 不會叫人買沒點的 Zero 來送可樂
+    expect(new Set(used(plan))).toEqual(new Set(["sweet_coke_m"]));
+    const units = plan.orders[0].lines.flatMap((l) => l.units);
+    expect(units).toHaveLength(2);
+    const free = units.flatMap((u) => u.choices).filter((c) => c.picks);
+    expect(free).toHaveLength(1);
+    expect(free[0].label).toBe("B 區任選");
+    // 中可樂送中可樂已經用掉，同一張單不能再選
+    expect(free[0].picks).not.toContain("可口可樂（中）");
+    expect(free[0].picks).toContain("小薯");
+    expect(free[0].picks).toHaveLength(11);
+    expect(plan.surplus).toEqual([]);
+    expect(plan.freePicks).toEqual([{ label: "B 區任選", qty: 1 }]);
+  });
+
+  it("甜心卡：有點的贈品照舊顯示名稱", async () => {
+    const plan = await solveOrder(menu, req([person("A", [[["nugget"], 6], [["fries_s"], 1]])], { ownedGroups: { sweetheart: 1 } }));
+    expect(plan.freePicks).toEqual([]);
+    expect(plan.orders[0].lines[0].units[0].choices).toEqual([{ slot: "送", label: "小薯", extra: 0 }]);
+  });
+
   describe("App 優惠券同單規則", () => {
     const spend = (id: string, minSpend: number, amount: number, count = 1) => ({
       def: { id, title: id, rule: { type: "discount" as const, minSpend, amount } },
