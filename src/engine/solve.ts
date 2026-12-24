@@ -464,6 +464,7 @@ export async function solveOrder(menu: Menu, req: OrderRequest): Promise<Plan> {
         unitPrice: o.price[req.channel]!,
         choices,
         units,
+        includes: o.includes,
       });
     });
     const subtotal = lines.reduce(

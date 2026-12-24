@@ -58,6 +58,8 @@ export interface Offer {
   periods?: MealPeriod[];
   /** 固定內容 */
   items: ItemQty[];
+  /** items 裡名稱看不出來的固定附餐（例如 DE 餐附的小薯），只用來顯示「內含」 */
+  includes?: ItemQty[];
   /** 可選欄位，每個欄位每份必須剛好選一個選項 */
   slots?: Slot[];
   /** 每張單最多幾份 */
@@ -179,6 +181,8 @@ export interface OrderLine {
    * [{ qty: 2, choices: [配餐:中薯, 飲料:可樂] }, { qty: 1, choices: [配餐:中薯, 飲料:美式 +10] }]
    */
   units: { qty: number; choices: UnitChoice[] }[];
+  /** 每份固定附的東西（見 Offer.includes） */
+  includes?: ItemQty[];
 }
 
 export interface PlannedOrder {

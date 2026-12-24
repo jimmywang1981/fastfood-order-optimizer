@@ -36,7 +36,7 @@ const unitDetails = (u: Unit) =>
       ...(c.picks ? [{ text: `可選：${c.picks.join("、")}${u.qty > 1 ? "（每份要選不同的）" : ""}` }] : []),
     ]);
 
-function buildSections(order: PlannedOrder) {
+function buildSections(order: PlannedOrder, label: (id: string, qty: number) => string) {
   const boxes: Row[] = [];
   const meals: Row[] = [];
   const singles: Row[] = [];
@@ -70,7 +70,10 @@ function buildSections(order: PlannedOrder) {
         name: l.name,
         qty: u.qty,
         amount: unitAmount(l, u),
-        details: unitDetails(u),
+        details: [
+          ...(l.includes?.length ? [{ text: `內含：${l.includes.map((i) => label(i.itemId, i.qty)).join("、")}` }] : []),
+          ...unitDetails(u),
+        ],
       }),
     );
   }
@@ -100,7 +103,7 @@ export function OrderDetail({
       {plan.orders.map((o, i) => (
         <section key={i} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200">
           <h3 className="mb-1 font-semibold">{plan.orders.length > 1 ? `第 ${i + 1} 張單` : "這樣點"}</h3>
-          {buildSections(o).map((sec) => (
+          {buildSections(o, label).map((sec) => (
             <div key={sec.title} className="mt-3">
               <h4 className="mb-1.5 text-xs font-medium tracking-wide text-amber-700">{sec.title}</h4>
               <ul className="space-y-2.5">

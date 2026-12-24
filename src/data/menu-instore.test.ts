@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { solveIndividually, solveOrder } from "@/engine/solve";
 import type { OrderRequest, Person } from "@/engine/types";
 import { catalogCoupons, couponOffers, withCoupons } from "./coupons";
+import { deliveryMenu } from "./menu-delivery";
 import { instoreMenu as menu, itemCategories } from "./menu-instore";
 
 const person = (id: string, wants: [string[], number][]): Person => ({
@@ -42,6 +43,26 @@ describe("店內菜單資料", () => {
     expect(price("bigarch_abc")).toBe(239);
     expect(price("bigarch_de")).toBe(273);
     expect(price("bigmac_abc")).toBe(148);
+  });
+
+  it("套餐固定附的薯條、杯子都有標在 includes，結果才會列出「內含」", async () => {
+    for (const m of [menu, deliveryMenu]) {
+      const meals = m.offers.filter((o) => /_(de|def|cup)$/.test(o.id) && o.kind === "meal");
+      expect(meals.length).toBeGreaterThan(0);
+      for (const o of meals) {
+        const side = o.items.filter((i) => i.itemId.startsWith("fries_") || i.itemId === "color_cup");
+        expect(side.length, o.id).toBeGreaterThan(0);
+        expect(o.includes, o.id).toEqual(side);
+      }
+    }
+    // 計算結果和套餐折價券都要帶著
+    const wants = [person("A", [[["smoky_crispy"], 1], [["nugget"], 6], [["fries_s"], 1], [["coke_m"], 1]])];
+    const coupon = { def: catalogCoupons(menu).find((c) => c.id === "crispy_meal_15off_2")!, count: 1 };
+    for (const m of [menu, withCoupons(menu, [coupon])]) {
+      const plan = await solveOrder(m, req(wants));
+      const meal = plan.orders[0].lines.find((l) => l.offerId.endsWith("smoky_crispy_de"))!;
+      expect(meal.includes).toEqual([{ itemId: "fries_s", qty: 1 }]);
+    }
   });
 });
 

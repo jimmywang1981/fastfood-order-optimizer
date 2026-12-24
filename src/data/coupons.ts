@@ -248,6 +248,7 @@ export function couponOffers(
           name: `${def.title}：${o.name}`,
           price: at(p - (r.amountOff ?? 0)),
           items: [...o.items, ...(gifts.length === 1 ? gifts[0] : [])],
+          includes: o.includes,
           slots: [...(o.slots ?? []), ...giftSlotOf(gifts)],
         });
       }

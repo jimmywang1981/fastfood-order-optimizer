@@ -239,6 +239,7 @@ const mainOffers: Offer[] = mains.flatMap((m) => {
       price: { instore: m.price + 104 },
       periods: ["regular"],
       items: iq([...m.contents, ["fries_s"]]),
+      includes: iq([["fries_s"]]),
       slots: [deSideSlot, mealDrinkSlot, mealAddonSlot],
     },
   ];
@@ -250,6 +251,7 @@ const mainOffers: Offer[] = mains.flatMap((m) => {
       price: { instore: m.cupMeal },
       periods: ["regular"],
       items: iq([...m.contents, ["fries_m"], ["color_cup"]]),
+      includes: iq([["fries_m"], ["color_cup"]]),
       slots: [mealDrinkSlot, mealAddonSlot],
     });
   }
