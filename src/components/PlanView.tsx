@@ -36,7 +36,13 @@ const unitDetails = (u: Unit) =>
       ...(c.picks ? [{ text: `可選：${c.picks.join("、")}${u.qty > 1 ? "（每份要選不同的）" : ""}` }] : []),
     ]);
 
-function buildSections(order: PlannedOrder, label: (id: string, qty: number) => string) {
+/** 固定附的東西寫在最前面，接著是選的配餐、飲料 */
+const lineDetails = (l: OrderLine, u: Unit, label: (id: string, qty: number) => string): Row["details"] => [
+  ...(l.includes?.length ? [{ text: `內含：${l.includes.map((i) => label(i.itemId, i.qty)).join("、")}` }] : []),
+  ...unitDetails(u),
+];
+
+export function buildSections(order: PlannedOrder, label: (id: string, qty: number) => string) {
   const boxes: Row[] = [];
   const meals: Row[] = [];
   const singles: Row[] = [];
@@ -48,16 +54,21 @@ function buildSections(order: PlannedOrder, label: (id: string, qty: number) => 
     .filter((l) => l.kind === "sharebox_addon")
     .flatMap((l) => Array.from({ length: l.qty }, () => l));
   for (const l of order.lines.filter((x) => x.kind === "sharebox")) {
-    for (let i = 0; i < l.qty; i++) {
-      const mine = addons.splice(0, 2);
-      boxes.push({
-        key: `${l.offerId}-${i}`,
-        name: l.name,
-        qty: 1,
-        amount: l.unitPrice + mine.reduce((s, a) => s + a.unitPrice, 0),
-        details: mine.map((a) => ({ text: `＋ ${a.name}`, extra: a.unitPrice })),
+    l.units
+      .flatMap((u) => Array.from({ length: u.qty }, () => ({ ...u, qty: 1 })))
+      .forEach((u, i) => {
+        const mine = addons.splice(0, 2);
+        boxes.push({
+          key: `${l.offerId}-${i}`,
+          name: l.name,
+          qty: 1,
+          amount: unitAmount(l, u) + mine.reduce((s, a) => s + a.unitPrice, 0),
+          details: [
+            ...lineDetails(l, u, label),
+            ...mine.map((a) => ({ text: `＋ ${a.name}`, extra: a.unitPrice })),
+          ],
+        });
       });
-    }
   }
 
   for (const l of order.lines) {
@@ -70,10 +81,7 @@ function buildSections(order: PlannedOrder, label: (id: string, qty: number) => 
         name: l.name,
         qty: u.qty,
         amount: unitAmount(l, u),
-        details: [
-          ...(l.includes?.length ? [{ text: `內含：${l.includes.map((i) => label(i.itemId, i.qty)).join("、")}` }] : []),
-          ...unitDetails(u),
-        ],
+        details: lineDetails(l, u, label),
       }),
     );
   }

@@ -378,7 +378,7 @@ export const shareBoxes: Offer[] = [
   single("box_combo_orig", "雞塊雞腿分享盒（原味雞腿）", 546, [["crispy_orig", 6], ["nugget", 10], ["fries_l", 2]]),
   single("box_combo_spicy", "雞塊雞腿分享盒（辣味雞腿）", 546, [["crispy_spicy", 6], ["nugget", 10], ["fries_l", 2]]),
   single("box_wing", "勁辣香雞翅分享盒", 264, [["wing", 12], ["fries_l"]]),
-].map((o) => ({ ...o, kind: "sharebox" as const, periods: ["regular" as const], tags: ["sharebox"] }));
+].map((o) => ({ ...o, kind: "sharebox" as const, periods: ["regular" as const], tags: ["sharebox"], includes: o.items }));
 
 /** 每組 = 兩杯同樣的飲料，付一杯的價格 */
 const bogoDrinks: [itemId: string, name: string, price: number][] = [
