@@ -9,6 +9,9 @@ import type { Item, Menu, Offer, Slot, SlotOption } from "@/engine/types";
 // ───────────── 品項 ─────────────
 export const items: Item[] = [
   // 漢堡與沙拉
+  { id: "mentai_angus", name: "明太子鮭魚安格斯牛肉堡" },
+  { id: "mentai_spicy_chicken", name: "明太子鮭魚辣雞堡" },
+  { id: "mentai_double_salmon", name: "明太子雙鮭堡" },
   { id: "bigarch", name: "霸牛堡" },
   { id: "smoky_crispy", name: "煙燻勁脆雞腿堡" },
   { id: "cajun_crispy", name: "肯瓊勁脆雞腿堡" },
@@ -190,9 +193,15 @@ export interface Main {
   contents: Q[];
   /** 有新藝變色杯特餐價格；沒有代表不提供 */
   cupMeal?: number;
+  /** 還沒有歡樂送價格，先不列入外送菜單 */
+  instoreOnly?: boolean;
 }
 
 export const mains: Main[] = [
+  // 期間限定，2026-12-24 使用者提供 App 手機點餐截圖（單點 149、套餐 219）；歡樂送價格未確認
+  { id: "mentai_angus", name: "明太子鮭魚安格斯牛肉堡", price: 149, contents: [["mentai_angus"]], instoreOnly: true },
+  { id: "mentai_spicy_chicken", name: "明太子鮭魚辣雞堡", price: 149, contents: [["mentai_spicy_chicken"]], instoreOnly: true },
+  { id: "mentai_double_salmon", name: "明太子雙鮭堡", price: 149, contents: [["mentai_double_salmon"]], instoreOnly: true },
   { id: "bigarch", name: "霸牛堡", price: 169, contents: [["bigarch"]], cupMeal: 330 },
   { id: "smoky_crispy", name: "煙燻勁脆雞腿堡", price: 99, contents: [["smoky_crispy"]], cupMeal: 260 },
   { id: "cajun_crispy", name: "肯瓊勁脆雞腿堡", price: 99, contents: [["cajun_crispy"]], cupMeal: 260 },
@@ -530,7 +539,7 @@ export const itemCategories: { name: string; ids: string[] }[] = [
   {
     name: "漢堡",
     ids: [
-      "bigarch", "bigmac", "double_qp", "qp", "spicy_double_qp", "spicy_qp", "blt_angus", "mushroom_angus",
+      "mentai_angus", "mentai_spicy_chicken", "mentai_double_salmon", "bigarch", "bigmac", "double_qp", "qp", "spicy_double_qp", "spicy_qp", "blt_angus", "mushroom_angus",
       "double_cheese", "cheeseburger", "mcdouble", "hamburger", "spicy_chicken", "mcchicken", "cajun_crispy",
       "smoky_crispy", "blt_grilled", "bbq_grilled", "filet", "double_filet", "sunshine_fish",
     ],

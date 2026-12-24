@@ -43,6 +43,12 @@ describe("店內菜單資料", () => {
     expect(price("bigarch_abc")).toBe(239);
     expect(price("bigarch_de")).toBe(273);
     expect(price("bigmac_abc")).toBe(148);
+    for (const id of ["mentai_angus", "mentai_spicy_chicken", "mentai_double_salmon"]) {
+      expect(price(id)).toBe(149);
+      expect(price(`${id}_abc`)).toBe(219);
+      // 歡樂送價格未確認，不能出現在外送菜單
+      expect(deliveryMenu.offers.some((o) => o.id.startsWith(`d_${id}`))).toBe(false);
+    }
   });
 
   it("套餐固定附的薯條、杯子都有標在 includes，結果才會列出「內含」", async () => {

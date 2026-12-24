@@ -1,5 +1,5 @@
 import type { Menu, Offer, Slot, SlotOption } from "@/engine/types";
-import { abcSideSlot, items, mains, shareBoxes } from "./menu-instore";
+import { abcSideSlot, items, mains as allMains, shareBoxes } from "./menu-instore";
 
 /**
  * 歡樂送 2.0 外送價菜單。
@@ -18,6 +18,8 @@ const single = (id: string, name: string, price: number, list: Q[], extra: Parti
   items: iq(list),
   ...extra,
 });
+
+const mains = allMains.filter((m) => !m.instoreOnly);
 
 // ───────────── 單點 ─────────────
 /** 外送單點價（主餐） */
