@@ -193,15 +193,13 @@ export interface Main {
   contents: Q[];
   /** 有新藝變色杯特餐價格；沒有代表不提供 */
   cupMeal?: number;
-  /** 還沒有歡樂送價格，先不列入外送菜單 */
-  instoreOnly?: boolean;
 }
 
 export const mains: Main[] = [
-  // 期間限定，2026-12-24 使用者提供 App 手機點餐截圖（單點 149、套餐 219）；歡樂送價格未確認
-  { id: "mentai_angus", name: "明太子鮭魚安格斯牛肉堡", price: 149, contents: [["mentai_angus"]], instoreOnly: true },
-  { id: "mentai_spicy_chicken", name: "明太子鮭魚辣雞堡", price: 149, contents: [["mentai_spicy_chicken"]], instoreOnly: true },
-  { id: "mentai_double_salmon", name: "明太子雙鮭堡", price: 149, contents: [["mentai_double_salmon"]], instoreOnly: true },
+  // 期間限定，2026-12-24 使用者提供 App 截圖：單點 149、ABC 219、DE 253，沒有變色杯特餐
+  { id: "mentai_angus", name: "明太子鮭魚安格斯牛肉堡", price: 149, contents: [["mentai_angus"]] },
+  { id: "mentai_spicy_chicken", name: "明太子鮭魚辣雞堡", price: 149, contents: [["mentai_spicy_chicken"]] },
+  { id: "mentai_double_salmon", name: "明太子雙鮭堡", price: 149, contents: [["mentai_double_salmon"]] },
   { id: "bigarch", name: "霸牛堡", price: 169, contents: [["bigarch"]], cupMeal: 330 },
   { id: "smoky_crispy", name: "煙燻勁脆雞腿堡", price: 99, contents: [["smoky_crispy"]], cupMeal: 260 },
   { id: "cajun_crispy", name: "肯瓊勁脆雞腿堡", price: 99, contents: [["cajun_crispy"]], cupMeal: 260 },

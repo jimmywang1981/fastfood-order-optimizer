@@ -1,5 +1,5 @@
 import type { Menu, Offer, Slot, SlotOption } from "@/engine/types";
-import { abcSideSlot, items, mains as allMains, shareBoxes } from "./menu-instore";
+import { abcSideSlot, items, mains, shareBoxes } from "./menu-instore";
 
 /**
  * 歡樂送 2.0 外送價菜單。
@@ -19,11 +19,13 @@ const single = (id: string, name: string, price: number, list: Q[], extra: Parti
   ...extra,
 });
 
-const mains = allMains.filter((m) => !m.instoreOnly);
-
 // ───────────── 單點 ─────────────
 /** 外送單點價（主餐） */
 const mainPrice: Record<string, number> = {
+  // 2026-12-24 App 截圖：單點 154、ABC 224、DEF 289
+  mentai_angus: 154,
+  mentai_spicy_chicken: 154,
+  mentai_double_salmon: 154,
   bigarch: 174,
   smoky_crispy: 102,
   cajun_crispy: 102,

@@ -46,8 +46,9 @@ describe("店內菜單資料", () => {
     for (const id of ["mentai_angus", "mentai_spicy_chicken", "mentai_double_salmon"]) {
       expect(price(id)).toBe(149);
       expect(price(`${id}_abc`)).toBe(219);
-      // 歡樂送價格未確認，不能出現在外送菜單
-      expect(deliveryMenu.offers.some((o) => o.id.startsWith(`d_${id}`))).toBe(false);
+      expect(price(`${id}_de`)).toBe(253);
+      const delivery = (x: string) => deliveryMenu.offers.find((o) => o.id === `d_${x}`)!.price.delivery;
+      expect([id, `${id}_abc`, `${id}_def`].map(delivery)).toEqual([154, 224, 289]);
     }
   });
 
